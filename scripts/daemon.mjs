@@ -35,10 +35,26 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const P = pathsFor();
 const HOME = "/home/anthony";
 const LOGICSRC = `${HOME}/.local/bin/logicsrc`;
+/*
+ * The interpreters the pipeline runs. Defaults are the mise shims, which work in a
+ * login shell. Under the sandboxed systemd unit they do not: every shim is a symlink
+ * to the one `mise` binary, so a BindReadOnlyPaths onto a shim lands on mise itself and
+ * the last bind wins (on 2026-11-30 `node record_run.mjs` was running under Python), and
+ * mise's standalone Python started from a shim path cannot find its stdlib ("No module
+ * named 'encodings'"). The unit sets P0D_NODE / P0D_BUN / P0D_PYTHON to the real binaries.
+ */
+const SHIMS = `${HOME}/.local/share/mise/shims`;
+export const BIN = {
+  node: process.env.P0D_NODE || `${SHIMS}/node`,
+  bun: process.env.P0D_BUN || `${SHIMS}/bun`,
+  python: process.env.P0D_PYTHON || `${SHIMS}/python3`,
+};
+const binDirs = [...new Set(Object.values(BIN).filter((b) => !b.startsWith(SHIMS)).map((b) => b.slice(0, b.lastIndexOf("/"))))];
 const BASE_ENV = {
   ...process.env,
   HOME,
-  PATH: `${HOME}/.local/share/mise/shims:${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin`,
+  // Real binary dirs first when overridden, so a child calling `node` or `python3` by name gets the same ones.
+  PATH: [...binDirs, SHIMS, `${HOME}/.local/bin`, "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
 };
 const ALERT_TO = process.env.ALERT_TO || "anthony@profullstack.com";
 const log = (...a) => console.log("[p0dcasters.com]", ...a);
@@ -187,7 +203,7 @@ async function record(args) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const c = await credential();
     if (!c) throw new Error("no credential");
-    const r = await sh(BASE_ENV.HOME + "/.local/share/mise/shims/node", [`${REPO}/scripts/record_run.mjs`, ...args], {
+    const r = await sh(BIN.node, [`${REPO}/scripts/record_run.mjs`, ...args], {
       env: { DATABASE_URL: c.url },
       capture: true,
     });
@@ -320,6 +336,7 @@ const daemon = buildDaemon({
   newsletter: () => newsletterPass(),
   crawl: CRAWL_CONCURRENCY > 0 ? { lib: feedCrawl, q: crawlQuery, concurrency: CRAWL_CONCURRENCY } : null,
   repo: REPO,
+  bin: BIN,
 });
 
 async function writeStatus() {

@@ -16,6 +16,10 @@ Environment=HOME=/home/anthony
 # The daemon's BullMQ queue: this site's own Redis (deploy/redis.sh).
 Environment=REDIS_URL=redis://127.0.0.1:6394
 Environment=PATH=/home/anthony/.local/share/mise/shims:/home/anthony/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Real interpreters, not shims: under a sandbox the shims (symlinks to mise) misbehave. See BIN in scripts/daemon.mjs.
+Environment=P0D_NODE=/home/anthony/.local/share/mise/installs/node/24/bin/node
+Environment=P0D_BUN=/home/anthony/.local/share/mise/installs/bun/latest/bin/bun
+Environment=P0D_PYTHON=/home/anthony/.local/share/mise/installs/python/3.12.13/bin/python3
 Restart=always
 RestartSec=30
 # SIGTERM to the daemon first: it aborts the running step (which kills its child)
