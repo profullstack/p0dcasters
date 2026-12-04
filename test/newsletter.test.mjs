@@ -5,6 +5,7 @@ import { createProfileStore } from '@profullstack/profile';
 import { createDaemon, memoryStore } from '@profullstack/scraper-daemon';
 import {
   NEWSLETTER_SLOT,
+  PREFERENCES_URL,
   SEND_GAP_MS,
   UNSUBSCRIBE_PLACEHOLDER,
   buildIssue,
@@ -13,6 +14,8 @@ import {
   nextSlot,
   parseSlot,
   personalise,
+  rankedTop,
+  recipientDigest,
   runWeeklyNewsletter,
   slotFor,
   slotFrom,
@@ -81,23 +84,21 @@ test('List-Unsubscribe carries the one-click URL and the mailto, plus List-Unsub
   assert.equal(h['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
 });
 
-test('buildIssue renders the sections that have something, escapes feed text, and has the footer links', () => {
+test('buildIssue ranks only weekly signals, escapes feed text, and has the shared footer links', () => {
   const issue = buildIssue(DATA);
   assert.equal(issue.week, '2026-W44');
-  assert.equal(issue.sections, 2);
-  assert.match(issue.subject, /2 new shows/);
+  assert.equal(issue.sections, 1);
+  assert.match(issue.subject, /Top 2 on p0dcasters this week/);
+  assert.deepEqual(issue.payload.top.map((s) => [s.slug, s.rank]), [['new-show', 1], ['old-show', 2]]);
   assert.ok(issue.html.includes('https://p0dcasters.com/podcast/new-show'));
   assert.ok(issue.html.includes('A &lt;New&gt; Show'), 'feed titles are escaped');
   assert.ok(!issue.html.includes('<New>'));
   assert.ok(issue.text.includes('A <New> Show'));
-  // Empty sections are left out entirely.
-  assert.ok(!issue.html.includes('Most followed'));
-  assert.ok(!issue.html.includes('From the networks'));
-  assert.ok(issue.html.includes('New episodes from the big catalogues'));
-  // Footer: the unsubscribe link (per reader) and the account settings link.
+  assert.ok(issue.html.includes('Top 2 this week'));
+  // Footer: the placeholder, and a direct link to the account preference control.
   for (const body of [issue.html, issue.text]) {
     assert.ok(body.includes(UNSUBSCRIBE_PLACEHOLDER));
-    assert.ok(body.includes('https://p0dcasters.com/account'));
+    assert.ok(body.includes(PREFERENCES_URL));
   }
   const mine = personalise(issue, unsubscribeUrl(9, KEY));
   assert.ok(!mine.html.includes(UNSUBSCRIBE_PLACEHOLDER) && !mine.text.includes(UNSUBSCRIBE_PLACEHOLDER));
@@ -106,7 +107,30 @@ test('buildIssue renders the sections that have something, escapes feed text, an
 
   const empty = buildIssue({ ...DATA, added: { count: 0, shows: [] }, fresh: [] });
   assert.equal(empty.sections, 0);
-  assert.doesNotMatch(empty.subject, /new show/);
+  assert.equal(empty.payload.top.length, 0);
+  assert.match(empty.subject, /Your week on p0dcasters/);
+});
+
+test('ranked top ten combines new follows, latest episode dates, and new listings', () => {
+  const top = rankedTop({
+    ...DATA,
+    added: { count: 1, shows: [{ slug: 'added', title: 'Added', host: 'a.org', author: null }] },
+    followed: [{ slug: 'followed', title: 'Followed', host: 'b.org', author: null, follows: 3 }],
+    fresh: [{ slug: 'fresh', title: 'Fresh', host: 'c.org', author: null }],
+  });
+  assert.deepEqual(top.map((s) => [s.slug, s.rank]), [['followed', 1], ['added', 2], ['fresh', 3]]);
+  assert.match(top[1].tagline, /new listing/);
+  assert.match(top[0].tagline, /3 new follows/);
+  assert.match(top[2].tagline, /new episode this week/);
+
+  const ten = rankedTop({
+    ...DATA,
+    added: { count: 12, shows: Array.from({ length: 12 }, (_, i) => ({ slug: `show-${i}`, title: `Show ${i}`, host: `${i}.org`, author: null })) },
+    followed: [],
+    fresh: [],
+  });
+  assert.equal(ten.length, 10);
+  assert.deepEqual(ten.map((s) => s.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 /** An in-memory NewsletterStore that records every write. */
@@ -122,6 +146,7 @@ function memStore({ users = [{ id: 1, email: 'a@x.co', created_at: 0, newsletter
     users,
     async ensure() { writes.push('ensure'); },
     async gather() { return data; },
+    async owned() { return []; },
     async issue(week) { return issues.get(week) ?? null; },
     async saveIssue(issue, at) {
       writes.push('saveIssue');
@@ -284,7 +309,8 @@ function sqliteDb() {
     CREATE TABLE podcasts(slug TEXT, title TEXT, host TEXT, author TEXT, owner TEXT, feed_url TEXT, newest_pubdate INTEGER, created_on INTEGER, episode_count INTEGER, score REAL);
     CREATE TABLE follows(user_id INTEGER, slug TEXT, created_at INTEGER);
     CREATE TABLE submissions(slug TEXT, status TEXT, created_at INTEGER, resolved_at INTEGER, reviewed_at INTEGER);
-    CREATE TABLE newsletter_issues(week TEXT PRIMARY KEY, subject TEXT, html TEXT, text TEXT, created_at INTEGER, sent_count INTEGER DEFAULT 0, finished_at INTEGER);
+    CREATE TABLE podcast_profiles(slug TEXT, owner_user_id INTEGER, claimed_at INTEGER, public INTEGER);
+    CREATE TABLE newsletter_issues(week TEXT PRIMARY KEY, subject TEXT, html TEXT, text TEXT, payload TEXT, created_at INTEGER, sent_count INTEGER DEFAULT 0, finished_at INTEGER);
     CREATE TABLE newsletter_sends(week TEXT, user_id INTEGER, status TEXT, at INTEGER, error TEXT, PRIMARY KEY(week, user_id));
   `);
   const ins = d.prepare('INSERT INTO podcasts VALUES(?,?,?,?,?,?,?,?,?,?)');
@@ -292,6 +318,7 @@ function sqliteDb() {
   ins.run('deep', 'Deep Catalogue', 'feeds.twit.tv', 'TWiT', null, 'https://feeds.twit.tv/x.xml', UNTIL - 300, 1, 500, 9);
   ins.run('ancient', 'Ancient', 'b.org', null, null, 'https://b.org/feed', UNTIL - 30 * 86400, 1, 500, 5);
   d.exec(`INSERT INTO follows VALUES(1, 'deep', ${UNTIL - 50}), (2, 'deep', ${UNTIL - 60}), (1, 'ancient', 5)`);
+  d.exec("INSERT INTO podcast_profiles VALUES('deep', 1, 1, 1)");
   d.exec(`INSERT INTO users VALUES(1, 'a@x.co', 0, 1), (2, 'b@x.co', 0, 0), (3, 'late@x.co', ${UNTIL + 10}, 1)`);
   return {
     d,
@@ -307,8 +334,18 @@ test('the SQL store reads real-shaped tables and the sender writes each row once
   assert.equal(data.added.count, 1);
   assert.deepEqual(data.added.shows.map((s) => s.slug), ['fresh-new']);
   assert.deepEqual(data.followed.map((s) => [s.slug, s.follows]), [['deep', 2]]);
-  assert.deepEqual(data.fresh.map((s) => s.slug), ['deep']);
-  assert.deepEqual(data.networks, [{ slug: 'twit', name: data.networks[0].name, shows: 1 }]);
+  assert.deepEqual(data.fresh.map((s) => s.slug), ['fresh-new', 'deep']);
+  assert.equal(data.networks.length, 0);
+  assert.deepEqual(rankedTop(data).map((s) => [s.slug, s.rank]), [['fresh-new', 1], ['deep', 2]]);
+  const owned = await store.owned(1, UNTIL - 7 * 86400, UNTIL);
+  assert.equal(owned.length, 1);
+  assert.equal(owned[0].title, 'Deep Catalogue');
+  assert.equal(owned[0].follows, 2);
+
+  const sample = recipientDigest(buildIssue(data), 1, KEY, owned);
+  assert.match(sample.text, /YOUR LISTING/);
+  assert.match(sample.text, /2 new follows/);
+  assert.ok(sample.text.includes(PREFERENCES_URL));
 
   const mails = [];
   const deps = { store, key: KEY, env: {}, sleep: async () => {}, send: async (m) => void mails.push(m) };

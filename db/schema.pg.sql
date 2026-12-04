@@ -29,13 +29,14 @@ alter table users add column if not exists newsletter integer not null default 1
 
 -- The weekly digest (src/lib/newsletter.ts), which also runs this DDL lazily,
 -- once per process, since nothing applies this file on deploy. One issue per
--- ISO week ('2026-W44'), built once and sent to everyone; html/text hold a
--- placeholder for each reader's unsubscribe link.
+-- ISO week ('2026-W44'), built once and sent to everyone; payload freezes the
+-- ranked listings and promo while the owner block and unsubscribe URL are per recipient.
 create table if not exists newsletter_issues (
   week text primary key,
   subject text not null,
   html text not null,
   text text not null,
+  payload text,
   created_at bigint not null,
   sent_count bigint not null default 0,
   finished_at bigint

@@ -374,7 +374,7 @@ TOOLS.push(
     name: "newsletter_preview",
     title: "This week's digest so far",
     description:
-      "This week's issue of the weekly digest as it would be built now from the live directory: subject, plain text and, with html: true, the HTML. Shows new to the directory, the most followed this week, long-running shows that published, the busiest networks. Read-only, no recipients; the per-reader unsubscribe link is a placeholder. Rebuilt at most every 15 minutes.",
+      "This week's issue of the weekly digest as it would be built now from the live directory: subject, plain text and, with html: true, the HTML. Ranks up to ten shows from new follows, new listings, and latest episode dates, includes house cross-promotion, and previews the preference and unsubscribe footer. Read-only, no recipients; the per-reader unsubscribe link is a placeholder. Rebuilt at most every 15 minutes.",
     inputSchema: {
       type: "object",
       properties: { html: { type: "boolean", description: "Include the HTML body too. Default false." } },

@@ -95,9 +95,9 @@ p0dcasters is operated by Profullstack. Contact: hello@p0dcasters.com
 ## The weekly digest
 
 - [Newsletter](https://p0dcasters.com/newsletter): One email a week to every account,
-  Fridays at 15:00 UTC: the shows that joined the directory, the most followed that week,
-  long-running shows that published, the busiest networks. On by default, off from
-  /account or the one-click link (RFC 8058 List-Unsubscribe) in every issue. No ads.
+  Fridays at 15:00 UTC: ten shows ranked by new follows, new listings, and latest episode
+  dates, plus the recipient's claimed shows and house cross-promotion. On by default, off
+  from /account or the one-click link (RFC 8058 List-Unsubscribe) in every issue.
 - [GET /api/v1/newsletter](https://p0dcasters.com/api/v1/newsletter): The schedule, the
   next send time and the latest issue.
 - [GET /api/v1/newsletter/preview](https://p0dcasters.com/api/v1/newsletter/preview): This

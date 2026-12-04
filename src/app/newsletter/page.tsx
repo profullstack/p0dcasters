@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "The weekly digest",
   description:
-    "One email a week from p0dcasters: the shows new to the directory, the most followed, and what the big catalogues and networks published.",
+    "One email a week from p0dcasters: the ten shows with the most new follows, fresh episodes, and listings, plus your claimed shows.",
   alternates: { canonical: "/newsletter" },
 };
 
@@ -25,17 +25,20 @@ export default async function Newsletter() {
     latestIssue().catch(() => null),
     user ? isSubscribed(user.id).catch(() => true) : Promise.resolve(false),
   ]);
-  const issue = latest ?? (await previewIssue().catch(() => null));
+  // The old weekly format may still be the most recently sent issue until the
+  // next slot. Show the live preview until a package-rendered issue is sent.
+  const showLatest = Boolean(latest?.payload);
+  const issue = showLatest ? latest : await previewIssue().catch(() => null);
   const next = nextSlot(new Date(), slot);
 
   return (
     <div className="wrap narrow">
       <h1>The weekly digest</h1>
       <p>
-        One email a week, {describeSlot(slot)}: the shows that joined the directory, the most
-        followed, the long-running shows that published, and the networks that were busiest.
+        One email a week, {describeSlot(slot)}: the ten shows with the most new follows, fresh
+        episodes, and listings, plus your claimed shows and a few other Profullstack projects.
         Every account gets it unless it is turned off, and every issue has a one-click
-        unsubscribe link. No ads.
+        unsubscribe link and a preference link.
       </p>
       <p className="muted">
         Next issue:{" "}
@@ -57,7 +60,7 @@ export default async function Newsletter() {
 
       {issue ? (
         <section>
-          <h2>{latest ? `Latest issue, ${latest.week}` : "This week's issue so far"}</h2>
+          <h2>{showLatest && latest ? `Latest issue, ${latest.week}` : "This week's issue so far"}</h2>
           <p className="muted small">{issue.subject}</p>
           <iframe
             className="newsletter-issue"

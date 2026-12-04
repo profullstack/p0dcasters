@@ -34,6 +34,8 @@ export async function sendMail(
   if (!res.ok) {
     throw new Error(`resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
+  const result = await res.json().catch(() => ({}));
+  return { id: typeof result?.id === "string" ? result.id : null };
 }
 
 export function linkMail(url: string, isNew: boolean) {

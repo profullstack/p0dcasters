@@ -1,6 +1,7 @@
 import { db, args } from "@/lib/db";
 import { secret } from "@/lib/auth/crypto";
 import { sendMail } from "@/lib/auth/mail";
+import { promoBlock } from "@profullstack/cross-promo";
 import {
   NEWSLETTER_URL,
   SITE,
@@ -78,8 +79,8 @@ export async function latestIssue(): Promise<StoredIssue | null> {
   return rows[0] ? sqlStore(newsletterDb()).issue(rows[0].week) : null;
 }
 
-// The preview reads the whole directory (a count per network), and it is
-// public: one build per quarter hour per process, shared by every caller.
+// The preview reads weekly catalogue signals and the house promo once per
+// quarter hour per process, shared by every caller.
 const PREVIEW_TTL = 15 * 60 * 1000;
 let preview: { at: number; week: string; issue: Promise<Issue> } | null = null;
 
@@ -90,7 +91,10 @@ export function previewIssue(now = new Date()): Promise<Issue> {
   // Before the slot the window ends now; after it, at the slot, exactly as the send builds it.
   const until = Math.floor(Math.min(now.getTime(), slotAt.getTime()) / 1000);
   if (preview && preview.week === week && Date.now() - preview.at < PREVIEW_TTL) return preview.issue;
-  const issue = sqlStore(newsletterDb()).gather(until, week).then(buildIssue);
+  const issue = sqlStore(newsletterDb()).gather(until, week).then(async (data) => {
+    const promo = await promoBlock({ site: "p0dcasters.com", audience: "podcasters", seed: week });
+    return buildIssue(data, promo);
+  });
   preview = { at: Date.now(), week, issue };
   issue.catch(() => (preview = null));
   return issue;
@@ -124,6 +128,7 @@ export function webSender(): SenderDeps {
     store: sqlStore(newsletterDb()),
     key: secret(),
     send: (m) => sendMail(m.to, m.subject, m.html, m.text, m.headers),
+    promo: async (week) => promoBlock({ site: "p0dcasters.com", audience: "podcasters", seed: week }),
     env: process.env,
     log: (msg) => console.log(msg),
   };

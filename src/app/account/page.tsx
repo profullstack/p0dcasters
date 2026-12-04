@@ -80,8 +80,8 @@ export default async function Account({
       <section className="panel">
         <h2>Weekly digest</h2>
         <p className="muted">
-          One email a week, {describeSlot(slotFrom(process.env))}: the shows new to the directory,
-          the most followed, and what the big catalogues published.{" "}
+          One email a week, {describeSlot(slotFrom(process.env))}: the ten shows with the most new
+          follows, fresh episodes, and listings, plus your claimed shows.{" "}
           <Link href="/newsletter">The latest issue</Link>.
         </p>
         <NewsletterToggle initial={digest} />
