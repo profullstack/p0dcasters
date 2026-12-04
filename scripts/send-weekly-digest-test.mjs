@@ -45,8 +45,8 @@ try {
   const body = recipientDigest(issue, userId, secret(), owned);
   const mail = {
     to: TO,
-    subject: `[TEST] ${issue.subject}`,
     ...body,
+    subject: `[TEST] ${issue.subject}`,
     headers: listUnsubscribeHeaders(userId, secret()),
   };
   const [result] = await sendBatches([mail], {
