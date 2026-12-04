@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
+import { rankListings, renderDigest, sendBatches, unsubscribeHeaders } from "@profullstack/weekly-digest";
 import { equals } from "./auth/crypto";
-import { NETWORKS, networkWhere } from "./networks";
 
 /**
  * The weekly digest: one mail a week to every account that has not turned it
@@ -18,14 +18,15 @@ import { NETWORKS, networkWhere } from "./networks";
  *     week's slot a pass does nothing; after it, a pass sends to whoever is
  *     still owed this week's issue, so a pass every 15 minutes is a no-op
  *     outside the window and once everybody has it.
- *   * The issue is built once per ISO week and stored; every recipient gets
- *     the same issue, with only the unsubscribe link differing.
+ *   * The weekly top list and promo are built once per ISO week and stored;
+ *     the sender adds each account's claimed shows and unsubscribe link.
  *   * A `sending` row is written BEFORE the mail goes out. A crash between the
  *     two costs that person one issue; it can never send them two.
  */
 
 export const SITE = "https://p0dcasters.com";
 export const ACCOUNT_URL = `${SITE}/account`;
+export const PREFERENCES_URL = `${ACCOUNT_URL}#account-newsletter`;
 export const NEWSLETTER_URL = `${SITE}/newsletter`;
 export const UNSUBSCRIBE_MAILTO = "mailto:unsubscribe@p0dcasters.com?subject=unsubscribe";
 
@@ -126,10 +127,7 @@ export function unsubscribeUrl(userId: number | string, key: string): string {
 
 /** RFC 2369 + RFC 8058: the mail client's own unsubscribe button. */
 export function listUnsubscribeHeaders(userId: number | string, key: string): Record<string, string> {
-  return {
-    "List-Unsubscribe": `<${unsubscribeUrl(userId, key)}>, <${UNSUBSCRIBE_MAILTO}>`,
-    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-  };
+  return unsubscribeHeaders({ url: unsubscribeUrl(userId, key), mailto: "unsubscribe@p0dcasters.com" });
 }
 
 // --- what goes in it --------------------------------------------------------
@@ -143,7 +141,28 @@ export type IssueData = {
   added: { count: number; shows: IssueShow[] };
   followed: (IssueShow & { follows: number })[];
   fresh: IssueShow[];
-  networks: { slug: string; name: string; shows: number }[];
+  networks?: { slug: string; name: string; shows: number }[];
+};
+
+export type DigestListing = {
+  id: string;
+  slug: string;
+  title: string;
+  host: string;
+  url: string;
+  tagline: string;
+  isNew?: boolean;
+  follows?: number;
+  posts?: number;
+  rank?: number;
+  score?: number;
+};
+
+export type DigestPayload = {
+  since: number;
+  until: number;
+  top: DigestListing[];
+  promo: { text: string; html: string };
 };
 
 /** The one thing the issue builder needs from a database: rows for a query. `?` placeholders. */
@@ -163,31 +182,21 @@ export async function gatherIssueData(q: Query, until: number, week: string): Pr
   const since = until - WEEK;
   const addedWhere = `(created_on >= ? AND created_on < ?) OR slug IN (SELECT slug FROM submissions WHERE status = 'listed' AND slug IS NOT NULL AND COALESCE(reviewed_at, resolved_at, created_at) >= ? AND COALESCE(reviewed_at, resolved_at, created_at) < ?)`;
   const addedArgs = [since, until, since, until];
-  const nets = NETWORKS.map((n) => ({ n, w: networkWhere(n) }));
-  const [addedCount, addedRows, followed, fresh, netRows] = await Promise.all([
+  const [addedCount, addedRows, followed, fresh] = await Promise.all([
     q<{ n: unknown }>(`SELECT COUNT(*) AS n FROM podcasts WHERE ${addedWhere}`, addedArgs),
-    q<ShowRow>(`SELECT ${SHOW_COLS} FROM podcasts WHERE ${addedWhere} ORDER BY score DESC LIMIT 8`, addedArgs),
+    q<ShowRow>(`SELECT ${SHOW_COLS} FROM podcasts WHERE ${addedWhere} ORDER BY created_on DESC NULLS LAST, score DESC LIMIT 1000`, addedArgs),
     q<ShowRow & { follows: unknown }>(
       `SELECT p.slug, p.title, p.host, p.author, p.newest_pubdate, f.follows
          FROM (SELECT slug, COUNT(*) AS follows FROM follows WHERE created_at >= ? AND created_at < ? GROUP BY slug) f
          JOIN podcasts p ON p.slug = f.slug
-        ORDER BY f.follows DESC, p.score DESC LIMIT 5`,
+        ORDER BY f.follows DESC, p.title ASC LIMIT 500`,
       [since, until],
     ),
-    // The deep catalogues that published this week: the same bar as the home page's list.
-    q<ShowRow>(`SELECT ${SHOW_COLS} FROM podcasts WHERE newest_pubdate >= ? AND newest_pubdate < ? AND episode_count >= 8 ORDER BY score DESC LIMIT 8`, [since, until]),
-    nets.length
-      ? q<{ slug: string; n: unknown }>(
-          // The slug is a literal (it comes from networks.json, not a request):
-          // an untyped `? AS slug` parameter in a UNION has no type in Postgres.
-          nets
-            .map(({ n, w }) => `SELECT '${n.slug.replace(/[^a-z0-9-]/g, "")}' AS slug, COUNT(*) AS n FROM podcasts WHERE newest_pubdate >= ? AND newest_pubdate < ? AND ${w.sql}`)
-            .join(" UNION ALL "),
-          nets.flatMap(({ w }) => [since, until, ...w.params]),
-        )
-      : Promise.resolve([]),
+    // newest_pubdate is the catalogue's actual latest episode timestamp. It
+    // gives one verifiable weekly publication signal per show; the source does
+    // not retain per-episode publication history for a wider count.
+    q<ShowRow>(`SELECT ${SHOW_COLS} FROM podcasts WHERE newest_pubdate >= ? AND newest_pubdate < ? ORDER BY newest_pubdate DESC, title ASC LIMIT 1000`, [since, until]),
   ]);
-  const count = new Map(netRows.map((r) => [r.slug, Number(r.n)]));
   return {
     week,
     since,
@@ -195,113 +204,124 @@ export async function gatherIssueData(q: Query, until: number, week: string): Pr
     added: { count: Number(addedCount[0]?.n ?? 0), shows: addedRows.map(show) },
     followed: followed.map((r) => ({ ...show(r), follows: Number(r.follows) })),
     fresh: fresh.map(show),
-    networks: NETWORKS.map((n) => ({ slug: n.slug, name: n.name, shows: count.get(n.slug) ?? 0 }))
-      .filter((n) => n.shows > 0)
-      .sort((a, b) => b.shows - a.shows)
-      .slice(0, 6),
+    networks: [],
   };
 }
 
 // --- the mail ---------------------------------------------------------------
 
-export type Issue = { week: string; subject: string; html: string; text: string; sections: number };
+const SITE_INFO = { name: "p0dcasters", url: SITE, accent: "#a8442a" };
+const PREVIEW_UNSUBSCRIBE = `${SITE}/newsletter/unsubscribe?u=PREVIEW&t=PREVIEW`;
+const DIGEST_INTRO = "The shows getting the most new follows, fresh episodes, and listings this week.";
+const DIGEST_REASON = "You get this because you have a p0dcasters account and the weekly digest is on.";
 
-function esc(s: unknown): string {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
-
-function clip(s: string, n: number): string {
-  const t = String(s ?? "").replace(/\s+/g, " ").trim();
-  return t.length <= n ? t : `${t.slice(0, n - 1)}…`;
+function n(v: number): string {
+  return v.toLocaleString("en-US");
 }
 
 const page = (slug: string) => `${SITE}/podcast/${encodeURIComponent(slug)}`;
-const n = (v: number) => v.toLocaleString("en-US");
-const byline = (s: IssueShow) => (s.author && s.author.trim() && s.author.trim() !== s.host ? `${clip(s.author, 60)} · ${s.host}` : s.host);
 
-type Section = { title: string; lead?: string; items: { href: string; label: string; note: string }[] };
+/** Rank only from this week's additions, new follows, and latest episode dates. */
+export function rankedTop(data: IssueData): DigestListing[] {
+  const bySlug = new Map<string, {
+    id: string;
+    slug: string;
+    title: string;
+    host: string;
+    isNew?: boolean;
+    follows?: number;
+    posts?: number;
+  }>();
+  const candidate = (s: IssueShow) => {
+    let row = bySlug.get(s.slug);
+    if (!row) {
+      row = { id: s.slug, slug: s.slug, title: s.title, host: s.host };
+      bySlug.set(s.slug, row);
+    }
+    return row;
+  };
 
-/**
- * The issue as mail, in the house look of linkMail() (src/lib/auth/mail.ts):
- * the same card, type and accent. A section with nothing in it is left out;
- * an issue with no sections at all says so (`sections: 0`) and is not sent.
- * The unsubscribe link is UNSUBSCRIBE_PLACEHOLDER until personalise().
- */
-export function buildIssue(data: IssueData): Issue {
-  const sections: Section[] = [];
-  if (data.added.count > 0 && data.added.shows.length) {
-    sections.push({
-      title: "New in the directory",
-      lead: `${n(data.added.count)} ${data.added.count === 1 ? "show" : "shows"} joined p0dcasters this week. The ones with the deepest catalogues:`,
-      items: data.added.shows.map((s) => ({ href: page(s.slug), label: clip(s.title, 90), note: byline(s) })),
-    });
-  }
-  if (data.followed.length) {
-    sections.push({
-      title: "Most followed this week",
-      items: data.followed.map((s) => ({ href: page(s.slug), label: clip(s.title, 90), note: `${n(s.follows)} new ${s.follows === 1 ? "follower" : "followers"} · ${s.host}` })),
-    });
-  }
-  if (data.fresh.length) {
-    sections.push({
-      title: "New episodes from the big catalogues",
-      lead: "Long-running shows that published this week.",
-      items: data.fresh.map((s) => ({
-        href: page(s.slug),
-        label: clip(s.title, 90),
-        note: s.newest ? `${byline(s)} · ${new Date(s.newest * 1000).toISOString().slice(0, 10)}` : byline(s),
-      })),
-    });
-  }
-  if (data.networks.length) {
-    sections.push({
-      title: "From the networks",
-      items: data.networks.map((x) => ({ href: `${SITE}/networks/${encodeURIComponent(x.slug)}`, label: x.name, note: `${n(x.shows)} ${x.shows === 1 ? "show" : "shows"} published this week` })),
-    });
-  }
+  for (const s of data.added.shows) candidate(s).isNew = true;
+  for (const s of data.followed) candidate(s).follows = s.follows;
+  for (const s of data.fresh) candidate(s).posts = 1;
 
-  const subject = data.added.count > 0
-    ? `p0dcasters weekly: ${n(data.added.count)} new ${data.added.count === 1 ? "show" : "shows"} (${data.week})`
-    : `p0dcasters weekly (${data.week})`;
-  const intro = "What happened in the podcast directory this week.";
-
-  const textBody = sections
-    .map((s) => `${s.title.toUpperCase()}\n${s.lead ? `${s.lead}\n` : ""}\n${s.items.map((i) => `- ${i.label} (${i.note})\n  ${i.href}`).join("\n")}`)
-    .join("\n\n");
-  const text =
-    `p0dcasters weekly, ${data.week}\n${intro}\n\n${textBody}\n\n` +
-    `--\nYou get this because you have a p0dcasters account and the weekly digest is on.\n` +
-    `Unsubscribe (one click): ${UNSUBSCRIBE_PLACEHOLDER}\nAccount settings: ${ACCOUNT_URL}\n`;
-
-  const sans = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
-  const sectionHtml = sections
-    .map(
-      (s) => `<h2 style="margin:26px 0 8px;font-size:17px;letter-spacing:-.01em">${esc(s.title)}</h2>
-${s.lead ? `<p style="margin:0 0 10px;color:#6b675e;font-size:14px">${esc(s.lead)}</p>` : ""}
-<ul style="margin:0;padding:0;list-style:none">
-${s.items.map((i) => `<li style="margin:0 0 10px"><a href="${esc(i.href)}" style="color:#a8442a;font-weight:700;text-decoration:none">${esc(i.label)}</a><br><span style="color:#6b675e;font-size:13px;font-family:${sans}">${esc(i.note)}</span></li>`).join("\n")}
-</ul>`,
-    )
-    .join("\n");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head><body style="margin:0;background:#fbfaf7;padding:32px 16px;font:16px/1.6 Georgia,'Iowan Old Style','Times New Roman',serif;color:#1b1a17">
-<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2ded4;border-radius:14px;padding:28px">
-<p style="margin:0 0 6px;font-size:20px;font-weight:700;letter-spacing:-.02em;font-family:Menlo,Consolas,monospace">p<span style="color:#a8442a">0</span>dcasters <span style="color:#6b675e;font-size:14px;font-weight:400">weekly · ${esc(data.week)}</span></p>
-<p style="margin:0">${esc(intro)}</p>
-${sectionHtml}
-<p style="margin:26px 0 0"><a href="${SITE}/" style="display:inline-block;background:#a8442a;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:9px;font-family:${sans}">Open the directory</a></p>
-</div>
-<div style="max-width:560px;margin:16px auto 0;color:#6b675e;font-size:13px;font-family:${sans};text-align:center">
-<p style="margin:0 0 6px">You get this because you have a p0dcasters account and the weekly digest is on.</p>
-<p style="margin:0"><a href="${UNSUBSCRIBE_PLACEHOLDER}" style="color:#6b675e">Unsubscribe</a> (one click) · <a href="${ACCOUNT_URL}" style="color:#6b675e">Account settings</a> · <a href="${NEWSLETTER_URL}" style="color:#6b675e">About the digest</a></p>
-</div></body></html>`;
-
-  return { week: data.week, subject, html, text, sections: sections.length };
+  return rankListings([...bySlug.values()], { limit: 10 }).map((s) => {
+    const signals = [];
+    if (s.follows) signals.push(`${n(s.follows)} new follows`);
+    if (s.posts) signals.push("new episode this week");
+    if (s.isNew) signals.push("new listing");
+    signals.push(s.host);
+    return { ...s, url: page(s.slug), tagline: signals.join(" · ") };
+  });
 }
 
-/** The stored issue with one recipient's unsubscribe link in it. */
+export type Issue = {
+  week: string;
+  subject: string;
+  html: string;
+  text: string;
+  sections: number;
+  payload: DigestPayload;
+};
+
+function commonDigest(payload: DigestPayload, unsubscribe = PREVIEW_UNSUBSCRIBE) {
+  const rendered = renderDigest({
+    site: SITE_INFO,
+    issue: { key: `${payload.until}`, dateLabel: isoWeek(new Date(payload.until * 1000)) },
+    top: payload.top,
+    promo: payload.promo,
+    links: { unsubscribe, preferences: PREFERENCES_URL, browse: `${SITE}/podcasts` },
+    intro: DIGEST_INTRO,
+    reason: DIGEST_REASON,
+  });
+  return {
+    subject: rendered.subject,
+    html: rendered.html.split(unsubscribe.replace(/&/g, "&amp;")).join(UNSUBSCRIBE_PLACEHOLDER),
+    text: rendered.text.split(unsubscribe).join(UNSUBSCRIBE_PLACEHOLDER),
+  };
+}
+
+/** Build and freeze this week's shared top list, with the package renderer. */
+export function buildIssue(data: IssueData, promo: { text?: string; html?: string } = {}): Issue {
+  const payload: DigestPayload = {
+    since: data.since,
+    until: data.until,
+    top: rankedTop(data),
+    promo: { text: promo.text ?? "", html: promo.html ?? "" },
+  };
+  const common = commonDigest(payload);
+  return { week: data.week, ...common, sections: payload.top.length ? 1 : 0, payload };
+}
+
+/** Render an issue for one account, including its own claimed shows and token. */
+export function recipientDigest(
+  issue: { week: string; subject: string; html: string; text: string; payload?: DigestPayload | null },
+  userId: number | string,
+  key: string,
+  owned: import("@profullstack/weekly-digest").OwnedItem[] = [],
+) {
+  const unsubscribe = unsubscribeUrl(userId, key);
+  if (!issue.payload) {
+    return { subject: issue.subject, ...personalise(issue, unsubscribe) };
+  }
+  const rendered = renderDigest({
+    site: SITE_INFO,
+    issue: { dateLabel: issue.week },
+    top: issue.payload.top,
+    owned,
+    promo: issue.payload.promo,
+    links: { unsubscribe, preferences: PREFERENCES_URL, browse: `${SITE}/podcasts` },
+    intro: DIGEST_INTRO,
+    reason: DIGEST_REASON,
+    subject: issue.subject,
+  });
+  return rendered;
+}
+
+/** The stored legacy issue with one recipient's unsubscribe link filled in. */
 export function personalise(issue: { html: string; text: string }, unsubscribe: string): { html: string; text: string } {
   return {
-    html: issue.html.split(UNSUBSCRIBE_PLACEHOLDER).join(esc(unsubscribe)),
+    html: issue.html.split(UNSUBSCRIBE_PLACEHOLDER).join(unsubscribe.replace(/&/g, "&amp;")),
     text: issue.text.split(UNSUBSCRIBE_PLACEHOLDER).join(unsubscribe),
   };
 }
@@ -317,9 +337,11 @@ export const NEWSLETTER_DDL = [
      subject text NOT NULL,
      html text NOT NULL,
      text text NOT NULL,
+     payload text,
      created_at bigint NOT NULL,
      sent_count bigint NOT NULL DEFAULT 0,
      finished_at bigint)`,
+  `ALTER TABLE newsletter_issues ADD COLUMN IF NOT EXISTS payload text`,
   `CREATE TABLE IF NOT EXISTS newsletter_sends(
      week text NOT NULL,
      user_id bigint NOT NULL,
@@ -329,13 +351,15 @@ export const NEWSLETTER_DDL = [
      PRIMARY KEY (week, user_id))`,
 ];
 
-export type StoredIssue = { week: string; subject: string; html: string; text: string; created_at: number; sent_count: number; finished_at: number | null };
+export type StoredIssue = { week: string; subject: string; html: string; text: string; payload: DigestPayload | null; created_at: number; sent_count: number; finished_at: number | null };
 export type Recipient = { id: number; email: string };
+export type OwnedListing = import("@profullstack/weekly-digest").OwnedItem;
 
 /** What the sender needs from the database, so the test can hand it a fake. */
 export type NewsletterStore = {
   ensure(): Promise<void>;
   gather(until: number, week: string): Promise<IssueData>;
+  owned(userId: number, since: number, until: number): Promise<OwnedListing[]>;
   issue(week: string): Promise<StoredIssue | null>;
   /** Inserts the issue unless the week already has one. */
   saveIssue(issue: Issue, at: number): Promise<void>;
@@ -389,6 +413,10 @@ export function sqlStore(db: SqlDb, { ddl = true } = {}): NewsletterStore {
           subject: String(r.subject),
           html: String(r.html),
           text: String(r.text),
+          payload: (() => {
+            if (typeof r.payload !== "string" || !r.payload) return null;
+            try { return JSON.parse(r.payload) as DigestPayload; } catch { return null; }
+          })(),
           created_at: Number(r.created_at),
           sent_count: Number(r.sent_count ?? 0),
           finished_at: r.finished_at == null ? null : Number(r.finished_at),
@@ -397,13 +425,43 @@ export function sqlStore(db: SqlDb, { ddl = true } = {}): NewsletterStore {
   return {
     ensure: () => (ddl ? ensureNewsletterTables(db) : Promise.resolve()),
     gather: (until, week) => gatherIssueData(db.all, until, week),
+    async owned(userId, since, until) {
+      const rows = await db.all<{
+        slug: string;
+        title: string;
+        newest_pubdate: unknown;
+        follows: unknown;
+      }>(
+        `SELECT p.slug, p.title, p.newest_pubdate,
+                (SELECT COUNT(*) FROM follows f WHERE f.slug = p.slug AND f.created_at >= ? AND f.created_at < ?) AS follows
+           FROM podcast_profiles profile
+           JOIN podcasts p ON p.slug = profile.slug
+          WHERE profile.owner_user_id = ? AND profile.claimed_at IS NOT NULL AND profile.public = 1
+          ORDER BY follows DESC, p.title ASC LIMIT 10`,
+        [since, until, userId],
+      );
+      return rows.map((r) => {
+        const url = `${SITE}/podcast/${encodeURIComponent(r.slug)}/profile`;
+        const newest = r.newest_pubdate == null ? null : Number(r.newest_pubdate);
+        const note = newest != null && newest >= since && newest < until ? "A new episode appeared this week." : undefined;
+        return {
+          title: r.title,
+          url,
+          statusLabel: "Claimed",
+          statusTone: "live" as const,
+          follows: Number(r.follows ?? 0),
+          ...(note ? { note } : {}),
+          cta: { label: "Manage profile", url },
+        };
+      });
+    },
     async issue(week) {
       return issueRow((await unmigrated(db.all("SELECT * FROM newsletter_issues WHERE week = ?", [week]), []))[0]);
     },
     async saveIssue(issue, at) {
       await db.run(
-        "INSERT INTO newsletter_issues(week, subject, html, text, created_at, sent_count) VALUES(?,?,?,?,?,0) ON CONFLICT (week) DO NOTHING",
-        [issue.week, issue.subject, issue.html, issue.text, at],
+        "INSERT INTO newsletter_issues(week, subject, html, text, payload, created_at, sent_count) VALUES(?,?,?,?,?,?,0) ON CONFLICT (week) DO NOTHING",
+        [issue.week, issue.subject, issue.html, issue.text, JSON.stringify(issue.payload), at],
       );
     },
     async pending(week, createdBefore, limit) {
@@ -450,7 +508,8 @@ export type Mail = { to: string; subject: string; html: string; text: string; he
 
 export type SenderDeps = {
   store: NewsletterStore;
-  send(mail: Mail): Promise<void>;
+  send(mail: Mail): Promise<unknown>;
+  promo?(week: string): Promise<{ text?: string; html?: string }>;
   /** AUTH_SECRET: signs each recipient's unsubscribe link. */
   key: string;
   env?: Record<string, string | undefined>;
@@ -507,13 +566,17 @@ export async function runWeeklyNewsletter(
   const recipients = await deps.store.pendingCount(week, until);
 
   if (dryRun) {
-    issue ??= buildIssue(await deps.store.gather(until, week));
+    if (!issue) {
+      const promo = await deps.promo?.(week);
+      issue = buildIssue(await deps.store.gather(until, week), promo);
+    }
     return { ...base, state: "dry-run", recipients, remaining: recipients, issue };
   }
 
   if (issue?.finished_at) return { ...base, state: "done", issue };
   if (!issue) {
-    const built = buildIssue(await deps.store.gather(until, week));
+    const promo = await deps.promo?.(week);
+    const built = buildIssue(await deps.store.gather(until, week), promo);
     if (built.sections === 0) {
       log(`newsletter ${week}: nothing happened this week, not sending`);
       return { ...base, state: "empty", recipients, remaining: recipients, issue: built };
@@ -526,33 +589,43 @@ export async function runWeeklyNewsletter(
   let sent = 0;
   let failed = 0;
   let inARow = 0;
+  let attempted = 0;
   let stopped: string | undefined;
   const people = recipients ? await deps.store.pending(week, until, batch) : [];
-  for (const [i, person] of people.entries()) {
-    // A bad key or a Resend outage fails every send alike: stop after a few
-    // rather than burn the whole list's week on it. The rest stay owed.
-    if (inARow >= MAX_FAILURES_IN_A_ROW) {
-      stopped = `${inARow} sends in a row failed`;
-      log(`newsletter ${week}: ${stopped}, stopping this pass`);
-      break;
-    }
-    if (i > 0) await sleep(SEND_GAP_MS);
-    const at = Math.floor(Date.now() / 1000);
-    if (!(await deps.store.claim(week, person.id, at))) continue;
-    try {
-      const body = personalise(issue, unsubscribeUrl(person.id, deps.key));
-      await deps.send({ to: person.email, subject: issue.subject, ...body, headers: listUnsubscribeHeaders(person.id, deps.key) });
-      await deps.store.mark(week, person.id, "sent", Math.floor(Date.now() / 1000));
-      sent++;
-      inARow = 0;
-    } catch (err) {
-      failed++;
-      inARow++;
-      const message = err instanceof Error ? err.message : String(err);
-      log(`newsletter ${week}: send to user ${person.id} failed: ${message}`);
-      await deps.store.mark(week, person.id, "failed", Math.floor(Date.now() / 1000), message).catch(() => {});
-    }
-  }
+  const messages = people.map((person) => ({ to: person.email, person }));
+  await sendBatches(messages, {
+    batchSize: Math.max(1, messages.length),
+    concurrency: 1,
+    // The package owns the ordered transport loop; keep the gap injectable so
+    // tests stay fast and the live site continues using its existing pacing.
+    send: async (message) => {
+      const person = message.person as Recipient;
+      if (stopped) return false;
+      if (attempted++ > 0) await sleep(SEND_GAP_MS);
+      const at = Math.floor(Date.now() / 1000);
+      if (!(await deps.store.claim(week, person.id, at))) return true;
+      try {
+        const owned = await deps.store.owned(person.id, issue.payload?.since ?? until - WEEK, issue.payload?.until ?? until);
+        const body = recipientDigest(issue, person.id, deps.key, owned);
+        await deps.send({ to: person.email, ...body, headers: listUnsubscribeHeaders(person.id, deps.key) });
+        await deps.store.mark(week, person.id, "sent", Math.floor(Date.now() / 1000));
+        sent++;
+        inARow = 0;
+        return true;
+      } catch (err) {
+        failed++;
+        inARow++;
+        const messageText = err instanceof Error ? err.message : String(err);
+        log(`newsletter ${week}: send to user ${person.id} failed: ${messageText}`);
+        await deps.store.mark(week, person.id, "failed", Math.floor(Date.now() / 1000), messageText).catch(() => {});
+        if (inARow >= MAX_FAILURES_IN_A_ROW) {
+          stopped = `${inARow} sends in a row failed`;
+          log(`newsletter ${week}: ${stopped}, stopping this pass`);
+        }
+        throw err;
+      }
+    },
+  });
 
   const remaining = await deps.store.pendingCount(week, until);
   if (remaining === 0) await deps.store.finish(week, Math.floor(Date.now() / 1000));

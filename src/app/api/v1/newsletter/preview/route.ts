@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const issue = await previewIssue();
+    const { payload: _privatePayload, ...preview } = issue;
     return Response.json(
-      { ...issue, unsubscribePlaceholder: UNSUBSCRIBE_PLACEHOLDER, page: NEWSLETTER_URL },
+      { ...preview, unsubscribePlaceholder: UNSUBSCRIBE_PLACEHOLDER, page: NEWSLETTER_URL },
       { headers: { "cache-control": "public, max-age=900", "access-control-allow-origin": "*" } },
     );
   } catch (err) {

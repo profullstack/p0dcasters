@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 
 import { SQL } from "bun";
 import { createDaemon, pgStore } from "@profullstack/scraper-daemon";
+import { promoBlock } from "@profullstack/cross-promo";
 
 import { buildDaemon, pathsFor } from "./daemon-lib.mjs";
 // Bun runs the TypeScript directly: the same sender the web app's admin route uses.
@@ -285,7 +286,14 @@ async function secretEnv(name) {
 
 async function newsletterPass({ dryRun = false } = {}) {
   const store = sqlStore(newsletterDb);
-  const deps = { store, key: "", send: async () => { throw new Error("not sending"); }, env: process.env, log };
+  const deps = {
+    store,
+    key: "",
+    send: async () => { throw new Error("not sending"); },
+    promo: async (week) => promoBlock({ site: "p0dcasters.com", audience: "podcasters", seed: week }),
+    env: process.env,
+    log,
+  };
   const now = new Date();
   // Outside the window (or switched off) the pass returns before it would need a
   // key, so the vault is only asked once there is something to send.
