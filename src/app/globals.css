@@ -853,3 +853,50 @@ table.tools pre { margin: 8px 0 0; }
 }
 .tv-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }
 .tv-streams { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--muted); }
+
+/* ---- guided add (/submit, /submit/check, /submit/live) ----------------- */
+
+/* Website, Check, Review, Badge, Live: where the submitter is in the add. */
+.guided-steps {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 0 0 22px;
+  font-family: ui-sans-serif, system-ui, sans-serif; font-size: 13.5px; color: var(--muted);
+}
+.guided-step { display: inline-flex; align-items: center; gap: 6px; }
+.guided-step.current { color: var(--text); font-weight: 600; }
+.guided-n {
+  display: inline-grid; place-items: center; width: 24px; height: 24px;
+  border: 1px solid var(--border); border-radius: 50%; font-size: 12px;
+}
+.guided-step.current .guided-n, .guided-step.done .guided-n { border-color: var(--accent); color: var(--accent); }
+.auth.guided-top { padding-bottom: 8px; }
+.guided-form input[type="text"] {
+  width: 100%; padding: 12px 14px; font-size: 15px; font-family: ui-monospace, Menlo, monospace;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); margin-bottom: 12px;
+}
+.guided-form input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.guided-more { margin-top: 18px; }
+.auth.guided-bulk { padding-top: 0; }
+.guided-panel { margin: 0 0 26px; }
+.guided-panel .sec { margin-top: 0; }
+.guided-checks, .guided-preview { margin: 0 0 16px; padding-left: 20px; font-size: 15px; }
+.guided-checks li, .guided-preview li { margin: 4px 0; overflow-wrap: anywhere; }
+.guided-checks code { font-size: 13px; }
+.guided-preview a, .guided-panel p a { color: var(--accent); text-decoration: underline; }
+.guided-review { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 14px; font-size: 15px; }
+.guided-review dt { color: var(--muted); }
+.guided-review dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.guided-panel .actions { margin: 14px 0; }
+
+/* One plain link per network, beside the Share button on a show page. */
+.share-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.share-row-label { font-size: 13px; color: var(--muted); margin-inline-end: 4px; }
+.share-row a {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 3px 11px;
+  border: 1px solid var(--border); border-radius: 999px; color: inherit;
+  font-size: 13px; line-height: 1.2; text-decoration: none; white-space: nowrap;
+}
+.share-row a:hover, .share-row a:focus-visible { border-color: var(--accent); color: var(--accent); }

@@ -6,6 +6,7 @@ import { bearerPrincipal, SCOPE_SUBMIT } from "@/lib/openaccess";
 import { CRAWLER_HEADER, crawlerSource } from "@/lib/crawler-submit";
 import { env } from "@/lib/auth/crypto";
 import { cleanEmail, emailField } from "@/lib/submitter-mail";
+import { guidedLanding, liveLocation, thenField } from "@/lib/guided";
 import {
   MAX_URLS,
   RATE_LIMIT,
@@ -109,6 +110,20 @@ export async function POST(req: Request) {
       work,
       new Promise<"slow">((r) => setTimeout(() => r("slow"), INLINE_WAIT_MS)),
     ]);
+    // The guided form on /submit/check asks (then=live) to land on its own
+    // last step, which shows the review state honestly and the share row once
+    // the show page exists. Built from the batch id alone, so it is not an
+    // open redirect; every other answer below is unchanged.
+    const guided = guidedLanding({
+      html,
+      then: thenField(body),
+      urls: s.urls.length,
+      outcome: outcome === "slow" ? "slow" : (outcome?.status ?? null),
+    });
+    if (guided) {
+      if (outcome === "slow") after(async () => { await work; });
+      return Response.redirect(`${site}${liveLocation(batchId)}`, 303);
+    }
     if (outcome === "slow") {
       after(async () => { await work; });
       return html ? Response.redirect(statusUrl, 303) : Response.json(submitReply({ queued: 1, submissionId: batchId, statusUrl }));

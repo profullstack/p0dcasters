@@ -12,6 +12,7 @@ import FollowButton from "@/components/FollowButton";
 import { EpisodeTotal, LatestButton, LatestDate, ShowEpisodes } from "@/components/ShowEpisodes";
 import PlaylistButtons from "@/components/PlaylistButtons";
 import ShareButton from "@/components/ShareButton";
+import ShareRow from "@/components/ShareRow";
 import RefreshButton from "@/components/RefreshButton";
 import { nixampUrl, playlistUrl } from "@/lib/playlist";
 import { profileUrl } from "@/lib/openprofile/generate";
@@ -222,6 +223,10 @@ export default async function Show({ params }: { params: Promise<{ slug: string 
               </Link>
             ))}
           </div>
+
+          {/* One plain link per network beside the Share button above, so a
+              share to X, Bluesky or W3BS Social is a click, not a paste. */}
+          <ShareRow url={`https://p0dcasters.com/podcast/${encodeURIComponent(p.slug)}`} title={p.title} />
 
           <div className="feedurl">{p.feed_url}</div>
         </div>

@@ -26,5 +26,9 @@ export const GET = robotsRoute(gateway, {
     "/account",
     "/following",
     "/api/",
+    // The guided add: a check fetches somebody else's site on a GET, and the
+    // live step is one submitter's page.
+    "/submit/check",
+    "/submit/live",
   ],
 });

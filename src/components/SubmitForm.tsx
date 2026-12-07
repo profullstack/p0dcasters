@@ -75,15 +75,7 @@ export default function SubmitForm({ initial, error, errorUrl }: { initial: stri
   }
 
   return (
-    <div className="auth">
-      <h1>Add a show</h1>
-      <p className="muted">
-        Paste the podcast&rsquo;s site or its feed. The feed is found from the page and checked
-        against the <Link href="/about">rules</Link> right now, so you see at once whether it can
-        be listed; a person then looks at it before it goes live, usually the same day, and
-        we email you the moment it is. No account needed.
-      </p>
-
+    <div className="auth guided-bulk">
       <form onSubmit={submit} method="post" action="/api/submit" encType="multipart/form-data" {...{ toolname: "submit_show_form", tooldescription: "Fill in the add-a-show form with site or feed URLs (one per line); the person reviews and submits" }}>
         <label htmlFor="input">Site or feed URL, one per line</label>
         <textarea
