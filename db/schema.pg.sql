@@ -396,3 +396,50 @@ create table if not exists studio_coupons (
   redeemed_ref text
 );
 create index if not exists i_studio_coupons_owner on studio_coupons(owner_id);
+
+-- Studio: linked nixamp / PairUX accounts (OAuth 2.1), live rooms, p0d login codes.
+-- Also created on first use by src/lib/studio/db.ts.
+create table if not exists studio_oauth_clients (
+  provider text not null,
+  issuer text not null,
+  redirect_uri text not null,
+  client_id text not null,
+  created_at bigint not null,
+  primary key (provider, issuer, redirect_uri)
+);
+create table if not exists studio_oauth_pending (
+  state text primary key,
+  user_id bigint not null references users(id) on delete cascade,
+  provider text not null,
+  verifier text not null,
+  next text not null,
+  expires_at bigint not null
+);
+create table if not exists studio_connections (
+  user_id bigint not null references users(id) on delete cascade,
+  provider text not null,
+  account text not null default '',
+  scope text not null default '',
+  access_enc text not null,
+  refresh_enc text,
+  expires_at bigint,
+  created_at bigint not null,
+  updated_at bigint not null,
+  primary key (user_id, provider)
+);
+create table if not exists studio_live (
+  room_id text primary key references studio_rooms(id) on delete cascade,
+  owner_id bigint not null,
+  provider text not null,
+  target text not null,
+  started_at bigint not null,
+  chunks bigint not null default 0
+);
+create table if not exists studio_cli_codes (
+  code_hash text primary key,
+  user_id bigint not null references users(id) on delete cascade,
+  challenge text not null,
+  redirect_uri text not null,
+  label text not null,
+  expires_at bigint not null
+);

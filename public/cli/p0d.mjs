@@ -17,7 +17,7 @@
 
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 const DEFAULT_API = 'https://p0dcasters.com';
 
 /**
@@ -92,13 +92,36 @@ export const COMMANDS = [
     examples: ['p0d review', 'p0d review accept-all --yes'],
   },
   {
-    name: 'studio',
-    usage: 'studio rooms | sessions <room> | tracks <session>',
-    summary: 'Your Studio recordings: rooms, sessions, track download links',
+    name: 'login',
+    usage: 'login [--paste]',
+    summary: 'Sign the CLI in to your p0dcasters account (OAuth 2.1 + PKCE)',
     detail:
-      'Reads your p0dcasters Studio (the browser podcast recorder at /studio). `studio rooms` lists your rooms and their guest links, with your plan; `studio sessions <room-slug>` lists recorded sessions, newest first, with every participant track; `studio tracks <session-id>` prints a signed download URL (valid 7 days) per ready track, so `p0d studio tracks s_... | xargs -n1 curl -LO` fetches them. Needs a personal key from https://p0dcasters.com/studio in P0D_STUDIO_KEY.',
-    options: ['--limit <n>', '--json'],
-    examples: ['p0d studio rooms', 'p0d studio sessions the-late-shift-k3x9', 'p0d studio tracks s_AbCdEfGhIjKlMnOp'],
+      'Opens p0dcasters in your browser, where you sign in any way you like (email link, passkey or Sign in with CoinPay) and allow the CLI. The browser hands a one-time code back to a loopback port; the CLI trades it, with its PKCE verifier, for a personal Studio key and keeps it in ~/.config/p0d/credentials.json (mode 600). Over SSH, --paste shows the code on the page for you to paste back instead. P0D_STUDIO_KEY, when set, still wins. Revoke the key under Studio keys on /studio, or run p0d logout.',
+    options: ['--paste', '--no-open'],
+    examples: ['p0d login', 'p0d login --paste'],
+  },
+  {
+    name: 'logout',
+    usage: 'logout',
+    summary: 'Revoke and forget the key p0d login saved',
+    detail: 'Deletes the saved key on the server (so it stops working everywhere) and removes it from ~/.config/p0d/credentials.json.',
+  },
+  {
+    name: 'studio',
+    usage: 'studio rooms | sessions <room> | tracks <session> | connect <nixamp|pairux> | publish <session> | live <room> | recordings',
+    summary: 'Your Studio: recordings, plus publishing and going live on nixamp and PairUX',
+    detail:
+      'Reads and drives your p0dcasters Studio (the browser podcast recorder at /studio). `studio rooms` lists your rooms and their guest links, with your plan; `studio sessions <room-slug>` lists recorded sessions, newest first, with every participant track; `studio tracks <session-id>` prints a signed download URL (valid 7 days) per ready track, so `p0d studio tracks s_... | xargs -n1 curl -LO` fetches them.\n\nnixamp and PairUX link over OAuth 2.1: `studio connect nixamp` (or pairux) opens the consent page and waits until the link lands; `studio connections` shows what is linked; `studio disconnect <provider>` revokes it. With nixamp linked, `studio servers` lists your nixamp servers and `studio publish <session-id> [--server <id>] [--track <id>]` plays the finished tracks on one. With PairUX linked, `studio channels` lists the channels you may go live on and `studio recordings` lists PairUX\'s own recordings with playback links. Going live happens in the room page (it sends the room mix); `studio live <room>` shows whether a room is live and where, and `studio live <room> --stop` ends it.\n\nSign in with `p0d login`, or set P0D_STUDIO_KEY to a key from https://p0dcasters.com/studio.',
+    options: ['--limit <n>', '--server <id>', '--track <id>', '--stop', '--json'],
+    examples: [
+      'p0d studio rooms',
+      'p0d studio sessions the-late-shift-k3x9',
+      'p0d studio tracks s_AbCdEfGhIjKlMnOp',
+      'p0d studio connect nixamp',
+      'p0d studio publish s_AbCdEfGhIjKlMnOp',
+      'p0d studio live the-late-shift-k3x9 --stop',
+      'p0d studio recordings',
+    ],
   },
   {
     name: 'opml',
@@ -336,11 +359,89 @@ export async function run(argv, io = {}) {
         for (const r of body.results ?? []) if (!r.ok) o.out(`failed  ${r.id} — ${r.error}`);
         return body.failed ? 1 : 0;
       }
+      case 'login':
+        return login(flags, base, request, o);
+      case 'logout':
+        return logout(base, request, o);
       case 'studio': {
-        const key = o.env.P0D_STUDIO_KEY;
-        if (!key) return fail(o, 'studio: set P0D_STUDIO_KEY to a key from https://p0dcasters.com/studio');
+        const key = await studioKey(base, o);
+        if (!key) return fail(o, 'studio: run p0d login, or set P0D_STUDIO_KEY to a key from https://p0dcasters.com/studio');
         const auth = { headers: { authorization: `Bearer ${key}` } };
         const [sub, arg] = rest;
+        const post = (path, payload) =>
+          request(path, { method: 'POST', headers: { ...auth.headers, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+        if (sub === 'connections') {
+          const body = await request('/api/v1/studio/connections', auth);
+          if (flags.json) return json(o, body);
+          for (const c of body.connections) o.out(`${c.provider.padEnd(7)} ${c.connected ? `linked${c.account ? ` as ${c.account}` : ''}` : `not linked — p0d studio connect ${c.provider}`}`);
+          return 0;
+        }
+        if (sub === 'connect') {
+          if (arg !== 'nixamp' && arg !== 'pairux') return fail(o, 'studio connect: give nixamp or pairux');
+          const find = async () => (await request('/api/v1/studio/connections', auth)).connections.find((c) => c.provider === arg);
+          const first = await find();
+          if (first?.connected) {
+            o.out(`${arg} is already linked${first.account ? ` as ${first.account}` : ''}`);
+            return 0;
+          }
+          const url = first?.connectUrl ?? `${base}/studio/connect/${arg}`;
+          o.out(`Open this in a browser signed in to p0dcasters and allow it:\n  ${url}`);
+          if (!flags['no-open']) await (o.openUrl ?? openUrl)(url);
+          const waitMs = Number(flags.wait) > 0 ? Number(flags.wait) * 1000 : 300_000;
+          const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+          for (let waited = 0; waited < waitMs; waited += 3000) {
+            await sleep(3000);
+            const c = await find();
+            if (c?.connected) {
+              o.out(`linked ${arg}${c.account ? ` as ${c.account}` : ''}`);
+              return 0;
+            }
+          }
+          return fail(o, `studio connect: ${arg} was not linked in time; run it again when you are ready`);
+        }
+        if (sub === 'disconnect') {
+          if (arg !== 'nixamp' && arg !== 'pairux') return fail(o, 'studio disconnect: give nixamp or pairux');
+          const body = await request(`/api/v1/studio/connections/${arg}`, { method: 'DELETE', headers: auth.headers });
+          o.out(body.ok ? `unlinked ${arg}` : `${arg} was not linked`);
+          return 0;
+        }
+        if (sub === 'servers' || sub === 'channels' || sub === 'recordings') {
+          const provider = sub === 'servers' ? 'nixamp' : 'pairux';
+          const body = await request(`/api/v1/studio/connections/${provider}/${sub}`, auth);
+          if (flags.json) return json(o, body);
+          const list = body[sub] ?? [];
+          if (!list.length) o.out(`No ${sub} on your ${provider === 'nixamp' ? 'nixamp' : 'PairUX'} account.`);
+          for (const x of list) {
+            if (sub === 'servers') o.out(`${x.id}  ${x.name}`);
+            else if (sub === 'channels') o.out(`@${x.handle}  ${x.name}${x.url ? `  ${x.url}` : ''}`);
+            else o.out(`${x.id}  ${x.status}  ${x.subject ?? '(untitled)'}${x.duration_seconds ? `  ${Math.round(x.duration_seconds / 60)} min` : ''}${x.playback_url ? `\n    ${x.playback_url}` : ''}`);
+          }
+          return 0;
+        }
+        if (sub === 'publish') {
+          if (!arg) return fail(o, 'studio publish: give a session id (p0d studio sessions <room>)');
+          const payload = { to: 'nixamp' };
+          if (typeof flags.server === 'string') payload.server = flags.server;
+          if (typeof flags.track === 'string') payload.tracks = flags.track.split(',');
+          const body = await post(`/api/v1/studio/sessions/${encodeURIComponent(arg)}/publish`, payload);
+          if (flags.json) return json(o, body);
+          for (const p of body.published) o.out(`playing on ${body.server}  ${p.filename}`);
+          return 0;
+        }
+        if (sub === 'live') {
+          if (!arg) return fail(o, 'studio live: give a room slug (p0d studio rooms)');
+          const path = `/api/v1/studio/rooms/${encodeURIComponent(arg)}/live`;
+          if (flags.stop) {
+            const body = await post(path, { action: 'stop' });
+            o.out(body.ok ? 'live ended' : 'that room was not live');
+            return 0;
+          }
+          const body = await request(path, auth);
+          if (flags.json) return json(o, body);
+          if (!body.live) o.out('Not live. Go live from the room page: Live on nixamp / Live on PairUX.');
+          else o.out(`live on ${body.live.provider} since ${new Date(body.live.startedAt * 1000).toISOString().slice(0, 16).replace('T', ' ')}\n  ${body.live.listenUrl}`);
+          return 0;
+        }
         if (sub === 'rooms' || !sub) {
           const [me, list] = await Promise.all([request('/api/v1/studio/me', auth), request('/api/v1/studio/rooms', auth)]);
           if (flags.json) return json(o, { plan: me.plan?.id, usage: me.usage, rooms: list.rooms });
@@ -453,6 +554,172 @@ async function profile(rest, flags, base, request, o) {
   const body = await request(path, { method: 'PUT', headers: { ...auth, 'content-type': 'text/markdown; charset=utf-8' }, body: markdown });
   if (flags.json) return json(o, body);
   o.out(`saved ${slug}\n${body.url}`);
+  return 0;
+}
+
+// ---- sign-in (p0d login) ------------------------------------------------------
+
+/** ~/.config/p0d/credentials.json, or null when there is no home to keep it in (tests). */
+export function credentialsPath(env) {
+  const root = env.P0D_CONFIG_DIR || (env.XDG_CONFIG_HOME ? `${env.XDG_CONFIG_HOME}/p0d` : env.HOME ? `${env.HOME}/.config/p0d` : '');
+  return root ? `${root}/credentials.json` : null;
+}
+
+async function readCredentials(o) {
+  const file = credentialsPath(o.env);
+  if (!file) return {};
+  try {
+    return JSON.parse(await (await import('node:fs/promises')).readFile(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+async function writeCredentials(o, all) {
+  const file = credentialsPath(o.env);
+  if (!file) throw new Error('no home directory to keep the key in; set P0D_STUDIO_KEY instead');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await fs.writeFile(`${file}.new`, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
+  await fs.rename(`${file}.new`, file);
+}
+
+/** P0D_STUDIO_KEY wins; otherwise the key p0d login saved for this deployment. */
+async function studioKey(base, o) {
+  if (o.env.P0D_STUDIO_KEY) return o.env.P0D_STUDIO_KEY;
+  return (await readCredentials(o))[base]?.key ?? null;
+}
+
+/** Best effort: the URL is always printed too. */
+async function openUrl(url) {
+  const { spawn } = await import('node:child_process');
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch {
+    /* printed already */
+  }
+}
+
+/**
+ * A one-shot HTTP listener on 127.0.0.1 (RFC 8252 loopback redirect).
+ * `begin(redirectUri)` is called once the port is known; resolves with the
+ * callback's query string.
+ */
+async function loopback(begin, timeoutMs = 300_000) {
+  const http = await import('node:http');
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (u.pathname !== '/callback') {
+        res.writeHead(404).end();
+        return;
+      }
+      const ok = u.searchParams.has('code');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta charset="utf-8"><title>p0d</title><body style="font:16px system-ui;padding:3rem">${ok ? 'Signed in. You can close this tab and go back to the terminal.' : 'Not signed in. Go back to the terminal.'}</body>`);
+      clearTimeout(timer);
+      server.close();
+      resolve(u.searchParams);
+    });
+    const timer = setTimeout(() => {
+      server.close();
+      reject(new Error('timed out waiting for the browser; try p0d login --paste'));
+    }, timeoutMs);
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+      Promise.resolve(begin(`http://127.0.0.1:${port}/callback`)).catch(reject);
+    });
+  });
+}
+
+async function prompt(question) {
+  const readline = await import('node:readline/promises');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * @param {Record<string, string|boolean>} flags @param {string} base
+ * @param {(path: string, init?: RequestInit) => Promise<any>} request @param {IO} o
+ */
+async function login(flags, base, request, o) {
+  if (!credentialsPath(o.env)) return fail(o, 'login: no home directory to keep the key in; set HOME, or make a key on /studio and set P0D_STUDIO_KEY');
+  const { createHash, randomBytes } = await import('node:crypto');
+  const os = await import('node:os');
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = randomBytes(16).toString('base64url');
+  const authorizeUrl = (redirectUri) =>
+    `${base}/cli/authorize?${new URLSearchParams({
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state,
+      client_name: os.hostname().slice(0, 40),
+    })}`;
+  const show = async (url) => {
+    o.out(`Sign in and allow the CLI in your browser:\n  ${url}`);
+    if (!flags['no-open'] && !flags.paste) await (o.openUrl ?? openUrl)(url);
+  };
+
+  let redirectUri;
+  let code;
+  if (flags.paste) {
+    redirectUri = 'oob';
+    await show(authorizeUrl(redirectUri));
+    code = await (o.prompt ?? prompt)('Code: ');
+  } else {
+    const params = await (o.loopback ?? loopback)(async (uri) => {
+      redirectUri = uri;
+      await show(authorizeUrl(uri));
+    });
+    if (params.get('state') !== state) return fail(o, 'login: the browser answered for a different sign-in; run p0d login again');
+    if (params.get('error')) return fail(o, `login: ${params.get('error') === 'access_denied' ? 'you chose Deny' : params.get('error')}`);
+    code = params.get('code');
+  }
+  if (!code) return fail(o, 'login: no code');
+  const tok = await request('/api/v1/cli/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }),
+  });
+  if (!tok.access_token) return fail(o, `login: ${tok.error_description ?? tok.error ?? 'no key returned'}`);
+  const all = await readCredentials(o);
+  all[base] = { key: tok.access_token, savedAt: new Date().toISOString() };
+  await writeCredentials(o, all);
+  const me = await request('/api/v1/studio/me', { headers: { authorization: `Bearer ${tok.access_token}` } }).catch(() => null);
+  o.out(`signed in${me?.user?.email ? ` as ${me.user.email}` : ''}${me?.plan?.name ? ` · Studio ${me.plan.name}` : ''}`);
+  return 0;
+}
+
+/** @param {string} base @param {(path: string, init?: RequestInit) => Promise<any>} request @param {IO} o */
+async function logout(base, request, o) {
+  const all = await readCredentials(o);
+  const key = all[base]?.key;
+  if (!key) {
+    o.out(o.env.P0D_STUDIO_KEY ? 'Not signed in with p0d login (P0D_STUDIO_KEY is set; unset it yourself).' : 'Not signed in.');
+    return 0;
+  }
+  const { createHash } = await import('node:crypto');
+  const id = createHash('sha256').update(key).digest('hex').slice(0, 12);
+  await request('/api/v1/studio/keys', {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  }).catch((e) => o.err(`warning: could not revoke the key on the server (${e.message}); delete it on /studio`));
+  delete all[base];
+  await writeCredentials(o, all);
+  o.out('signed out');
   return 0;
 }
 

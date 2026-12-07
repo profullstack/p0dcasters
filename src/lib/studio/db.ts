@@ -115,6 +115,56 @@ const DDL = [
      created_at bigint NOT NULL,
      last_used_at bigint
    )`,
+  // ---- Connected accounts (nixamp, PairUX) over OAuth 2.1 ----------------
+  // Our client registration at each provider, made once by DCR and reused.
+  `CREATE TABLE IF NOT EXISTS studio_oauth_clients (
+     provider text NOT NULL,
+     issuer text NOT NULL,
+     redirect_uri text NOT NULL,
+     client_id text NOT NULL,
+     created_at bigint NOT NULL,
+     PRIMARY KEY (provider, issuer, redirect_uri)
+   )`,
+  // An authorization in flight. state is single-use and bound to the user who started it.
+  `CREATE TABLE IF NOT EXISTS studio_oauth_pending (
+     state text PRIMARY KEY,
+     user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     provider text NOT NULL,
+     verifier text NOT NULL,
+     next text NOT NULL,
+     expires_at bigint NOT NULL
+   )`,
+  // Tokens are AES-GCM encrypted (vault.ts); never stored or logged in the clear.
+  `CREATE TABLE IF NOT EXISTS studio_connections (
+     user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     provider text NOT NULL,
+     account text NOT NULL DEFAULT '',
+     scope text NOT NULL DEFAULT '',
+     access_enc text NOT NULL,
+     refresh_enc text,
+     expires_at bigint,
+     created_at bigint NOT NULL,
+     updated_at bigint NOT NULL,
+     PRIMARY KEY (user_id, provider)
+   )`,
+  // A room that is live on nixamp or PairUX right now (target is JSON, no secrets in it).
+  `CREATE TABLE IF NOT EXISTS studio_live (
+     room_id text PRIMARY KEY REFERENCES studio_rooms(id) ON DELETE CASCADE,
+     owner_id bigint NOT NULL,
+     provider text NOT NULL,
+     target text NOT NULL,
+     started_at bigint NOT NULL,
+     chunks bigint NOT NULL DEFAULT 0
+   )`,
+  // p0d login: OAuth 2.1 authorization codes for the CLI (loopback or paste).
+  `CREATE TABLE IF NOT EXISTS studio_cli_codes (
+     code_hash text PRIMARY KEY,
+     user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     challenge text NOT NULL,
+     redirect_uri text NOT NULL,
+     label text NOT NULL,
+     expires_at bigint NOT NULL
+   )`,
 ];
 
 /** Referrals (referrals.ts): one link per user, single-use coupons. */
