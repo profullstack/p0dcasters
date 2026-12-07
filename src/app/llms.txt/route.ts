@@ -55,6 +55,11 @@ p0dcasters is operated by Profullstack. Contact: hello@p0dcasters.com
 - [Self-hosted](https://p0dcasters.com/self-hosted): Only the shows that publish from a
   domain their creator controls, not a hosting platform.
 - [Hosts](https://p0dcasters.com/hosts): The domains publishing the most shows here.
+- [Show notes preview](https://p0dcasters.com/tools/show-notes-preview): Free tool: paste show
+  notes and see how Apple Podcasts and Spotify are likely to render them, with warnings. API:
+  POST /api/v1/tools/show-notes-preview.
+- [Share kit](https://p0dcasters.com/podcast/steve-farrar/share): Every show has a share page at
+  /podcast/<slug>/share with buttons for each podcast app and a QR code.
 - [A subject](https://p0dcasters.com/category/history): Category pages live at
   /category/<subject>, paginated with ?page=N.
 - [A language](https://p0dcasters.com/language/en): Language pages live at
