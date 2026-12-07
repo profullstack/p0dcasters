@@ -8,7 +8,7 @@ const H = { "cache-control": "no-store" };
 /**
  * Token endpoint for `p0d login` (OAuth 2.1, PKCE, public client):
  *   grant_type=authorization_code, code, code_verifier, redirect_uri
- * as form or JSON. Answers { access_token: "p0ds_...", token_type: "Bearer" }.
+ * as form or JSON. The answer carries a personal Studio key as access_token (token_type Bearer).
  */
 export async function POST(req: Request) {
   let p: Record<string, unknown> = {};

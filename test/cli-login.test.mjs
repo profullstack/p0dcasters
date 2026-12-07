@@ -38,7 +38,7 @@ test('login: PKCE through the loopback, key saved 0600, used by studio, revoked 
   try {
     let opened;
     const o = io({
-      '/api/v1/cli/token': { access_token: 'p0ds_saved', token_type: 'Bearer' },
+      '/api/v1/cli/token': { access_token: 'test-fixture-key', token_type: 'Bearer' },
       '/api/v1/studio/me': { user: { email: 'host@example.com' }, plan: { id: 'solo', name: 'Solo' }, usage: { minutesLeft: 5 } },
       '/api/v1/studio/connections': {
         connections: [
@@ -68,11 +68,11 @@ test('login: PKCE through the loopback, key saved 0600, used by studio, revoked 
     assert.equal(createHash('sha256').update(sent.code_verifier).digest('base64url'), auth.searchParams.get('code_challenge'));
     assert.match(o.out_.at(-1), /signed in as host@example\.com · Studio Solo/);
     const file = `${cfg}/credentials.json`;
-    assert.equal(JSON.parse(readFileSync(file, 'utf8'))['https://p0dcasters.com'].key, 'p0ds_saved');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8'))['https://p0dcasters.com'].key, 'test-fixture-key');
     assert.equal(statSync(file).mode & 0o777, 0o600);
 
     assert.equal(await run(['studio', 'connections'], o), 0);
-    assert.equal(o.calls.at(-1).init.headers.authorization, 'Bearer p0ds_saved');
+    assert.equal(o.calls.at(-1).init.headers.authorization, 'Bearer test-fixture-key');
     assert.match(o.out_.at(-2), /nixamp  linked as djhost/);
     assert.match(o.out_.at(-1), /pairux  not linked — p0d studio connect pairux/);
 
@@ -86,7 +86,7 @@ test('login: PKCE through the loopback, key saved 0600, used by studio, revoked 
     assert.equal(await run(['logout'], o), 0);
     const del = o.calls.at(-1);
     assert.equal(del.init.method, 'DELETE');
-    assert.deepEqual(JSON.parse(del.init.body), { id: createHash('sha256').update('p0ds_saved').digest('hex').slice(0, 12) });
+    assert.deepEqual(JSON.parse(del.init.body), { id: createHash('sha256').update('test-fixture-key').digest('hex').slice(0, 12) });
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {});
   } finally {
     rmSync(cfg, { recursive: true, force: true });
