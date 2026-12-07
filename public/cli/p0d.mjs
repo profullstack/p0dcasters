@@ -17,7 +17,7 @@
 
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.4.0';
 const DEFAULT_API = 'https://p0dcasters.com';
 
 /**
@@ -90,6 +90,15 @@ export const COMMANDS = [
       'Lists the submissions waiting for a person. `review accept-all` lists every one of them at once (asks first unless --yes); a feed already listed comes back as already listed. Needs an OpenAccess token with scope submissions:review in OPENACCESS_TOKEN or P0D_TOKEN.',
     options: ['--yes', '--json'],
     examples: ['p0d review', 'p0d review accept-all --yes'],
+  },
+  {
+    name: 'studio',
+    usage: 'studio rooms | sessions <room> | tracks <session>',
+    summary: 'Your Studio recordings: rooms, sessions, track download links',
+    detail:
+      'Reads your p0dcasters Studio (the browser podcast recorder at /studio). `studio rooms` lists your rooms and their guest links, with your plan; `studio sessions <room-slug>` lists recorded sessions, newest first, with every participant track; `studio tracks <session-id>` prints a signed download URL (valid 7 days) per ready track, so `p0d studio tracks s_... | xargs -n1 curl -LO` fetches them. Needs a personal key from https://p0dcasters.com/studio in P0D_STUDIO_KEY.',
+    options: ['--limit <n>', '--json'],
+    examples: ['p0d studio rooms', 'p0d studio sessions the-late-shift-k3x9', 'p0d studio tracks s_AbCdEfGhIjKlMnOp'],
   },
   {
     name: 'opml',
@@ -326,6 +335,43 @@ export async function run(argv, io = {}) {
         o.out(`listed ${body.listed}, already listed ${body.existing}${body.failed ? `, failed ${body.failed}` : ''}`);
         for (const r of body.results ?? []) if (!r.ok) o.out(`failed  ${r.id} — ${r.error}`);
         return body.failed ? 1 : 0;
+      }
+      case 'studio': {
+        const key = o.env.P0D_STUDIO_KEY;
+        if (!key) return fail(o, 'studio: set P0D_STUDIO_KEY to a key from https://p0dcasters.com/studio');
+        const auth = { headers: { authorization: `Bearer ${key}` } };
+        const [sub, arg] = rest;
+        if (sub === 'rooms' || !sub) {
+          const [me, list] = await Promise.all([request('/api/v1/studio/me', auth), request('/api/v1/studio/rooms', auth)]);
+          if (flags.json) return json(o, { plan: me.plan?.id, usage: me.usage, rooms: list.rooms });
+          o.out(`plan ${me.plan?.name}${me.expiresAt ? ` until ${new Date(me.expiresAt * 1000).toISOString().slice(0, 10)}` : ''} · ${me.usage?.minutesLeft} min left this month`);
+          if (!list.rooms.length) o.out('No rooms yet: make one at https://p0dcasters.com/studio');
+          for (const r of list.rooms) o.out(`${r.slug}  ${r.name}  ${r.url}`);
+          return 0;
+        }
+        if (sub === 'sessions') {
+          if (!arg) return fail(o, 'studio sessions: give a room slug (p0d studio rooms)');
+          const body = await request(`/api/v1/studio/rooms/${encodeURIComponent(arg)}/sessions`, auth);
+          const limit = Math.max(1, Number(flags.limit) || 20);
+          const sessions = body.sessions.slice(0, limit);
+          if (flags.json) return json(o, { room: body.room, sessions });
+          if (!sessions.length) o.out('No recordings in this room yet.');
+          for (const s of sessions) {
+            o.out(`${s.id}  ${new Date(s.startedAt * 1000).toISOString().slice(0, 16).replace('T', ' ')}  ${Math.round(s.durationSeconds / 60)} min  ${s.status}`);
+            for (const t of s.tracks) o.out(`    ${t.participant} ${t.kind}  ${t.status}  ${Math.round(t.bytes / 1024)} KB`);
+          }
+          return 0;
+        }
+        if (sub === 'tracks') {
+          if (!arg) return fail(o, 'studio tracks: give a session id (p0d studio sessions <room>)');
+          const body = await request(`/api/v1/studio/sessions/${encodeURIComponent(arg)}`, auth);
+          const ready = body.session.tracks.filter((t) => t.status === 'ready');
+          if (flags.json) return json(o, { session: body.session.id, status: body.session.status, tracks: ready });
+          if (!ready.length) return fail(o, `no ready tracks yet (session is ${body.session.status})`);
+          for (const t of ready) o.out(t.url);
+          return 0;
+        }
+        return fail(o, `studio: unknown argument ${sub}; try p0d studio rooms`);
       }
       case 'opml': {
         const path = rest[0] ? `/opml?category=${encodeURIComponent(rest[0])}` : '/opml';

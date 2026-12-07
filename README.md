@@ -90,6 +90,40 @@ would silently repoint everyone's follows at other shows.
 | `CRAWLER_TOKENS` | comma-separated `name:token` pairs for our own crawlers. A `POST /api/submit` with header `x-crawler-token: <token>` is recorded as `submitted_by = crawler:<name>`, skips the hourly per-address limit, and a feed that passes the rules is listed at once (no review queue, no admin email). Everything else still waits for review |
 | `COINPAY_X402_KEY`, `CRAWL_PAY_TO` | selling crawl access to AI training crawlers (see below). Until both are set, training crawlers get `402` with an empty offer: nothing is sold, nothing is given away |
 
+## Studio (browser podcast recorder)
+
+`/studio` is a paid recorder in the style of a remote recording studio, with no AI in
+the chain. A signed-in account makes a **room** and gets one permanent link,
+`/studio/r/<slug>`. Guests open it, type a name and join (no account). The call is a
+WebRTC mesh (up to six people) whose signalling rides a one-second poll; STUN plus our
+TURN relay (`STUDIO_TURN_URLS`, `STUDIO_TURN_USERNAME`, `STUDIO_TURN_CREDENTIAL`).
+
+The recording is **not** the call. When the host presses Record, every browser runs a
+`MediaRecorder` on its own microphone (and camera, for video sessions), cuts it into
+5-second parts and uploads each part as it is made, retrying until it lands
+(`PUT /api/v1/studio/tracks/<id>/parts/<n>`). Stop flushes the last part, the browser
+calls `complete`, and the server concatenates the parts into one file per participant.
+A tab that dies mid-session loses at most one part; the sweep assembles whatever
+arrived after three minutes. When every track is in, the owner (and the room's editor
+addresses) get an email with signed links, and a Studio room's webhook gets a Standard
+Webhooks signed CloudEvent `studio.session.ready`.
+
+- **Plans, limits and prices** live in one file: `src/lib/studio/plans.ts`.
+- **Payment** is CoinPay only: `/studio/checkout/<solo|studio>` (`@profullstack/checkout`),
+  webhook `/api/webhooks/coinpay` verified with `COINPAY_WEBHOOK_SECRET`, plan granted
+  for the term into `studio_plans`. Nothing renews.
+- **Storage**: Cloudflare R2 (private, presigned downloads) when `R2_ACCOUNT_ID`,
+  `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` are set; otherwise the
+  `STUDIO_STORAGE_DIR` volume (default `/data/studio`), capped at `STUDIO_DISK_CAP_GB`
+  (10) in total and refusing parts (507) when free space drops under
+  `STUDIO_DISK_FLOOR_GB` (40). Retention per plan is enforced by the sweep in
+  `src/instrumentation.ts`.
+- **API** `/api/v1/studio/*`, **MCP** `studio_list_rooms`, `studio_list_sessions`,
+  `studio_get_track_links`, **CLI** `p0d studio rooms|sessions|tracks`, all with a
+  personal `p0ds_` key made on `/studio`.
+- Transcripts are "coming soon" on paid plans. Tracks are delivered as the browser
+  recorded them (WebM/Opus, VP9 for video; MP4 on Safari).
+
 ## Rebuilding the data
 
 ```sh

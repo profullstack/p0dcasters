@@ -41,6 +41,12 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // The Studio room records the visitor's own microphone and camera, so it
+      // alone lifts the camera/microphone ban above (later rules win in Next).
+      {
+        source: "/studio/r/:slug*",
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()" }],
+      },
       // The podcaster's OpenProfile.md, discoverable from the show page
       // without parsing it (logicsrc.com/openprofile, discovery rule 2).
       {

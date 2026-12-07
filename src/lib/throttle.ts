@@ -62,6 +62,11 @@ export const throttle = createThrottle({
      * hourly ledger on top; this is the per-minute ceiling under it.
      */
     { path: "/api/submit", limit: 20, credential: false },
+    /*
+     * The recorder: every browser in a room polls once a second and uploads a
+     * part every five, and a whole studio can sit behind one address.
+     */
+    { path: "/api/v1/studio/", limit: 400 },
     /* An agent session is many small calls; the MCP endpoint gets the reader budget. */
     { path: "/api/mcp", limit: 300 },
     /*

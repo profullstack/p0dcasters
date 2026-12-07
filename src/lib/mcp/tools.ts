@@ -14,6 +14,8 @@ import { SCOPE_REVIEW } from "@/lib/openaccess";
 import { submissionsByStatus } from "@/lib/submit";
 import { publicRow } from "@/lib/review-row";
 import { cleanEmail } from "@/lib/submitter-mail";
+import { userFromBearer, effectivePlan } from "@/lib/studio/auth";
+import { roomBySlug, roomsOf, roomById, sessionById, sessionView, sessionsOfRoom, siteBase } from "@/lib/studio/core";
 
 /**
  * What an agent can do with the directory.
@@ -425,6 +427,82 @@ TOOLS.push(
       const ids = Array.isArray(args?.ids) ? args.ids.filter((x: unknown): x is string => typeof x === "string") : undefined;
       const reason = typeof args?.reason === "string" ? args.reason.trim().slice(0, 500) || null : null;
       return acceptSubmissions(by, { ids, reason });
+    },
+  },
+);
+
+/**
+ * Studio (the browser recorder): read tools over the caller's own rooms. They
+ * need a personal key made on https://p0dcasters.com/studio, sent as
+ * `Authorization: Bearer p0ds_...` (or an OpenAccess token with the email
+ * scope for an existing account).
+ */
+async function studioCaller(ctx: ToolContext) {
+  const m = /^Bearer\s+(\S+)$/i.exec(ctx.header("authorization")?.trim() ?? "");
+  const user = m
+    ? await userFromBearer(m[1], new Request("https://p0dcasters.com/api/mcp", { headers: { authorization: `Bearer ${m[1]}` } }))
+    : null;
+  if (!user) throw toolError("Studio tools need your key: make one at https://p0dcasters.com/studio and send Authorization: Bearer p0ds_...");
+  return user;
+}
+
+TOOLS.push(
+  {
+    name: "studio_list_rooms",
+    title: "Your Studio rooms",
+    description:
+      "The caller's p0dcasters Studio recording rooms: name, slug and the permanent guest link, plus the caller's plan (Free, Solo or Studio), this month's recorded minutes and what is left. Needs Authorization: Bearer p0ds_... (a personal key from https://p0dcasters.com/studio).",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(_args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      const [eff, rooms] = await Promise.all([effectivePlan(user), roomsOf(user.id)]);
+      return {
+        plan: { id: eff.plan.id, name: eff.plan.name, expiresAt: eff.expiresAt, source: eff.source },
+        rooms: rooms.map((r) => ({ slug: r.slug, name: r.name, url: `${siteBase()}/studio/r/${r.slug}`, createdAt: r.created_at })),
+      };
+    },
+  },
+  {
+    name: "studio_list_sessions",
+    title: "Recordings in a Studio room",
+    description:
+      "Recorded sessions in one of the caller's Studio rooms, newest first: when, how long, status (recording, finishing, ready) and when it will be deleted under the plan's retention, with one entry per participant track (audio, and video when recorded). Ready tracks carry a signed download URL valid for 7 days. Needs Authorization: Bearer p0ds_....",
+    inputSchema: {
+      type: "object",
+      properties: {
+        room: { type: "string", description: "The room's slug (from studio_list_rooms)." },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Sessions to return. Default 10." },
+      },
+      required: ["room"],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      const room = await roomBySlug(String(args?.room ?? "").trim());
+      if (!room || room.owner_id !== user.id) throw toolError("No such room among yours. Try studio_list_rooms.");
+      const sessions = await sessionsOfRoom(room, bounded(args?.limit, 10, 1, 50));
+      return { room: room.slug, sessions: await Promise.all(sessions.map((s) => sessionView(s, room, { links: true }))) };
+    },
+  },
+  {
+    name: "studio_get_track_links",
+    title: "Download links for a Studio session",
+    description:
+      "Signed download URLs (valid 7 days) for every ready track of one recorded session, with each file's participant, kind, size, format, suggested filename and start offset in the session. Needs Authorization: Bearer p0ds_....",
+    inputSchema: {
+      type: "object",
+      properties: { session: { type: "string", description: "The session id (s_..., from studio_list_sessions)." } },
+      required: ["session"],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      const s = await sessionById(String(args?.session ?? "").trim());
+      const room = s ? await roomById(s.room_id) : null;
+      if (!s || !room || s.owner_id !== user.id) throw toolError("No such session among yours. Try studio_list_sessions.");
+      const view = await sessionView(s, room, { links: true });
+      return { session: s.id, status: view.status, tracks: view.tracks.filter((t) => t.status === "ready") };
     },
   },
 );

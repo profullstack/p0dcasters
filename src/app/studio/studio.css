@@ -1,0 +1,77 @@
+/*
+ * p0dcasters Studio. Plain values first; the modern bits (subgrid plan cards,
+ * squircles, --fluid headings, color-mix accents, interpolate-size on the
+ * settings disclosure) come from @profullstack/modern-css and are progressive
+ * enhancement: an older browser gets the same layout, slightly plainer.
+ */
+.studio, .studio-room, .studio-checkout { padding-top: 28px; padding-bottom: 56px; }
+.studio-kicker { margin: 0; font: 600 12px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--studio-accent, var(--accent)); }
+.studio-hero { padding: 24px 0 18px; max-width: 760px; }
+.studio-hero h1 { font-size: 2.4rem; font-size: --fluid(1.9rem, 2.6rem); line-height: 1.15; letter-spacing: -.02em; margin: 6px 0 14px; }
+.studio-lede { font-size: 17px; line-height: 1.65; }
+.studio-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; padding: 0; margin: 22px 0; list-style: none; counter-reset: step; }
+.studio-steps li { counter-increment: step; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 15px; }
+.studio-steps li::before { content: counter(step); display: block; font: 700 13px ui-monospace, Menlo, monospace; color: var(--accent); margin-bottom: 4px; }
+
+.studio-plans { margin-top: 40px; }
+.studio-plan-cards { --card-min: 15rem; --cards-gap: 16px; padding: 0; list-style: none; margin: 18px 0; }
+/* Fallback grid when subgrid-cards is unsupported. */
+@supports not (grid-template-rows: subgrid) {
+  .studio-plan-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 16px; }
+}
+.studio-plan { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
+.studio-plan.is-popular { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.studio-plan h3 { margin: 0; font-size: 20px; }
+.studio-price { margin: 4px 0; font-size: 15px; }
+.studio-price b { font-size: 26px; }
+.studio-plan-facts { padding: 0; margin: 4px 0; list-style: none; font-size: 14px; line-height: 1.7; }
+.studio-badge { display: inline-block; padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; }
+.studio-table-wrap { overflow-x: auto; }
+.studio-compare { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.studio-compare th, .studio-compare td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.studio-compare thead th { font-size: 13px; color: var(--muted); }
+
+.studio-dash-head, .studio-room-head, .studio-room-top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.studio-plan-box { margin: 0; min-width: 260px; }
+.studio-plan-box p { margin: 2px 0; }
+.studio-note { background: var(--accent-soft); border-radius: var(--radius); padding: 12px 16px; }
+.studio-inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.studio-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; margin: 0 0 10px; }
+.studio-field.grow { flex: 1 1 240px; }
+.studio-field input { font: inherit; font-size: 15px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.studio-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14.5px; margin: 0 0 10px; }
+.studio-error { color: var(--accent); font-weight: 600; }
+.studio-danger { color: var(--accent); }
+.studio-secret { overflow-wrap: anywhere; user-select: all; }
+.studio-fresh { background: var(--accent-soft); padding: 10px 12px; border-radius: 8px; }
+.studio-keys { padding: 0; list-style: none; margin: 0 0 10px; line-height: 1.9; }
+
+.studio-settings { margin: 10px 0 14px; interpolate-size: allow-keywords; }
+.studio-settings summary { cursor: pointer; font-size: 14.5px; color: var(--muted); }
+.studio-settings[open] summary { margin-bottom: 10px; }
+.studio-sessions { padding: 0; margin: 0; list-style: none; }
+.studio-session { border-top: 1px solid var(--border); padding: 12px 0; scroll-margin-top: 90px; }
+.studio-session:target { background: var(--accent-soft); }
+.studio-session p { margin: 0 0 6px; }
+.studio-track-list { margin: 0; padding-left: 18px; line-height: 1.8; }
+
+/* The room. */
+.studio-lobby { max-width: 560px; }
+.studio-stage { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 18px 0; }
+.studio-tile { margin: 0; position: relative; aspect-ratio: 16 / 9; background: #111; border-radius: 14px; overflow: hidden; border: 2px solid transparent; }
+.studio-tile.is-me { border-color: var(--studio-accent, var(--accent)); border-color: color-mix(in oklab, var(--studio-accent, var(--accent)) 70%, transparent); }
+.studio-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.studio-tile figcaption { position: absolute; left: 8px; bottom: 8px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 13px; padding: 3px 8px; border-radius: 6px; }
+.studio-controls { position: sticky; bottom: 12px; }
+.studio-buttons { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.studio-record { background: #c0392b; border-color: #c0392b; color: #fff; }
+.studio-stop { background: #1b1a17; color: #fff; }
+.studio-state { margin: 12px 0 6px; font-weight: 600; }
+.studio-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #c0392b; margin-right: 6px; animation: studio-pulse 1.2s infinite; }
+@keyframes studio-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .studio-dot { animation: none; } }
+.studio-uploads { margin: 6px 0; padding-left: 18px; font-size: 14.5px; }
+.studio-tracks { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+.studio-tracks th, .studio-tracks td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.studio-checkout-foot { text-align: center; margin-top: 18px; }
+.btn.primary { background: var(--studio-accent, var(--accent)); border-color: var(--studio-accent, var(--accent)); color: #fff; }
