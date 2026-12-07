@@ -60,7 +60,7 @@ export function CreateRoom() {
   );
 }
 
-export function CopyLink({ url }: { url: string }) {
+export function CopyLink({ url, label = "Copy guest link" }: { url: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -73,7 +73,7 @@ export function CopyLink({ url }: { url: string }) {
         });
       }}
     >
-      {done ? "Copied" : "Copy guest link"}
+      {done ? "Copied" : label}
     </button>
   );
 }

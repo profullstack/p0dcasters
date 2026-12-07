@@ -117,11 +117,38 @@ const DDL = [
    )`,
 ];
 
+/** Referrals (referrals.ts): one link per user, single-use coupons. */
+export const REFERRAL_DDL = [
+  `CREATE TABLE IF NOT EXISTS studio_referral_codes (
+     user_id bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     code text NOT NULL UNIQUE,
+     created_at bigint NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS studio_referrals (
+     referred_user_id bigint PRIMARY KEY,
+     referrer_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     payment_ref text NOT NULL,
+     coupon_code text NOT NULL,
+     created_at bigint NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS i_studio_referrals_referrer ON studio_referrals(referrer_id)`,
+  `CREATE TABLE IF NOT EXISTS studio_coupons (
+     code text PRIMARY KEY,
+     owner_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     percent integer NOT NULL,
+     reason text NOT NULL,
+     created_at bigint NOT NULL,
+     redeemed_at bigint,
+     redeemed_ref text
+   )`,
+  `CREATE INDEX IF NOT EXISTS i_studio_coupons_owner ON studio_coupons(owner_id)`,
+];
+
 let ready: Promise<void> | null = null;
 
 export function ensureStudioTables(): Promise<void> {
   ready ??= (async () => {
-    for (const sql of DDL) await db().execute(sql);
+    for (const sql of [...DDL, ...REFERRAL_DDL]) await db().execute(sql);
   })().catch((err) => {
     ready = null;
     throw err;

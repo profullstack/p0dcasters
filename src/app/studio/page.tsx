@@ -5,6 +5,7 @@ import { effectivePlan, listApiKeys, secondsThisMonth } from "@/lib/studio/auth"
 import { roomsOf, sessionView, sessionsOfRoom, siteBase } from "@/lib/studio/core";
 import { q } from "@/lib/studio/db";
 import { PAID, PLANS, featureRows, yearlySaving, type Plan } from "@/lib/studio/plans";
+import { REFERRAL_PERCENT, couponsOf, referralCodeFor, referralCount } from "@/lib/studio/referrals";
 import { ApiKeys, CopyLink, CreateRoom, DeleteSession, RoomSettings, Seats } from "@/components/studio/StudioForms";
 
 export const dynamic = "force-dynamic";
@@ -134,6 +135,10 @@ function Landing() {
         </li>
       </ol>
       <p className="muted small">No AI anywhere in the chain. Transcripts are coming to paid plans and will be labelled when they arrive.</p>
+      <p className="studio-note">
+        <b>Refer a podcaster, get {REFERRAL_PERCENT}% off.</b> Every account gets a referral link. When someone you send buys
+        a Solo or Studio plan, you get a code for {REFERRAL_PERCENT}% off your next Studio purchase.
+      </p>
     </section>
   );
 }
@@ -144,6 +149,11 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   if (!user) {
     return (
       <div className="wrap studio">
+        {params.referred ? (
+          <p className="studio-note" role="status">
+            A friend sent you here. Sign in and record your first episode free; Solo and Studio are there when you need more.
+          </p>
+        ) : null}
         <Landing />
         <p>
           <Link className="btn primary" href="/login?next=/studio">
@@ -156,7 +166,15 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const [eff, used, rooms, keys] = await Promise.all([effectivePlan(user), secondsThisMonth(user.id), roomsOf(user.id), listApiKeys(user.id)]);
+  const [eff, used, rooms, keys, refCode, coupons, referred] = await Promise.all([
+    effectivePlan(user),
+    secondsThisMonth(user.id),
+    roomsOf(user.id),
+    listApiKeys(user.id),
+    referralCodeFor(user.id),
+    couponsOf(user.id),
+    referralCount(user.id),
+  ]);
   const seats = eff.plan.seats > 1 && eff.source === "own" ? (await q<{ email: string }>("SELECT email FROM studio_seats WHERE owner_id = ? ORDER BY created_at", [user.id])).map((r) => r.email) : [];
   const roomData = await Promise.all(
     rooms.map(async (room) => ({ room, sessions: await Promise.all((await sessionsOfRoom(room, 20)).map((s) => sessionView(s, room, { links: false }))) })),
@@ -292,6 +310,37 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           <Seats seats={seats} max={eff.plan.seats} />
         </section>
       )}
+
+      <section className="panel" id="referrals">
+        <h2>Refer a podcaster, get {REFERRAL_PERCENT}% off</h2>
+        <p className="muted">
+          Send this link to another podcaster. When they buy a Solo or Studio plan, you get a single-use code for{" "}
+          {REFERRAL_PERCENT}% off your next Studio purchase (either plan, monthly or yearly). One code per person who buys.
+        </p>
+        <div className="studio-inline">
+          <code>{`${base}/studio/ref/${refCode}`}</code> <CopyLink url={`${base}/studio/ref/${refCode}`} label="Copy referral link" />
+        </div>
+        <p className="muted small">
+          {referred} referral{referred === 1 ? "" : "s"} so far.
+        </p>
+        {coupons.length ? (
+          <ul className="studio-track-list">
+            {coupons.map((c) => (
+              <li key={c.code}>
+                <code>{c.code}</code> · {c.percent}% off ·{" "}
+                {c.redeemed_at ? (
+                  <span className="muted">used {new Date(c.redeemed_at * 1000).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
+                ) : (
+                  <>
+                    <Link href={`/studio/checkout/solo?code=${c.code}`}>use on Solo</Link> ·{" "}
+                    <Link href={`/studio/checkout/studio?code=${c.code}`}>use on Studio</Link>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
 
       <section className="panel">
         <h2>CLI and MCP</h2>

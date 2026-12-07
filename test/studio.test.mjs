@@ -63,7 +63,7 @@ beforeAll(async () => {
   await db().execute("create unique index if not exists i_users_email on users(email)");
   assert.ok(ddl.includes("studio_rooms"), "schema.pg.sql documents the studio tables");
   const { findOrCreateUser } = await import("../src/lib/auth/session.ts");
-  for (const k of ["host", "guestowner", "payer", "seatmate"]) users[k] = await findOrCreateUser(`studio-${k}-${Date.now()}@example.com`);
+  for (const k of ["host", "guestowner", "payer", "seatmate", "referrer", "referred", "stranger"]) users[k] = await findOrCreateUser(`studio-${k}-${Date.now()}@example.com`);
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -257,4 +257,100 @@ pg("ready email lists every track with a link and the cross-promo block", async 
   assert.match(mail.text, /1 track did not upload/);
   assert.match(mail.text, /More from the network/);
   assert.match(mail.html, /Download<\/a>/);
+});
+
+// ---- referrals --------------------------------------------------------------
+test("referrals: code normalising, cookie reading, reward mail", async () => {
+  const r = await import("../src/lib/studio/referrals.ts");
+  assert.equal(r.REFERRAL_PERCENT, 50);
+  assert.equal(r.normCode(" ref50-ab c<d> "), "REF50-ABCD");
+  assert.equal(r.normCode(null), "");
+  const req = new Request("https://p0dcasters.com/x", { headers: { cookie: "a=1; p0d_ref=abcd2345; b=2" } });
+  assert.equal(r.refFromRequest(req), "ABCD2345");
+  assert.equal(r.refFromRequest(new Request("https://p0dcasters.com/x")), "");
+  assert.equal(r.refFromRequest(null), "");
+  const m = r.rewardMail("REF50-XYZ", { text: "promo", html: "<p>promo</p>" });
+  assert.match(m.subject, /50% off/);
+  assert.match(m.text, /REF50-XYZ/);
+  assert.match(m.text, /code=REF50-XYZ/);
+  assert.ok(!m.text.includes("\u2014"), "no em dashes");
+});
+
+pg("referrals: first paid purchase earns the referrer one 50% coupon, usable once, by them only", async () => {
+  const { handleCoinpayWebhook } = await import("../src/lib/studio/billing.ts");
+  const r = await import("../src/lib/studio/referrals.ts");
+  const run = Date.now().toString(36);
+  const code = await r.referralCodeFor(users.referrer.id);
+  assert.match(code, /^[A-Z2-9]{8}$/);
+  assert.equal(await r.referralCodeFor(users.referrer.id), code, "one code per user");
+  assert.equal(await r.referrerByCode(code.toLowerCase()), users.referrer.id);
+
+  const payload = (u, over = {}) =>
+    JSON.stringify({
+      id: `evt_${Math.random()}`,
+      type: "payment.confirmed",
+      data: {
+        payment_id: `${over.payment_id}_${run}`,
+        status: "confirmed",
+        amount_usd: over.amount ?? 15,
+        checkout_session_id: `${over.cs}_${run}`,
+        account_id: String(u.id),
+        customer_email: u.email,
+        metadata: {
+          type: "studio_plan",
+          studio_plan: over.plan ?? "solo",
+          studio_term: "month",
+          ...(over.ref ? { studio_ref: over.ref } : {}),
+          checkout_option: "month",
+          checkout_kind: "plan",
+          checkout_months: "1",
+          checkout_quantity: "1",
+          checkout_total_cents: String((over.amount ?? 15) * 100),
+          checkout_subtotal_cents: String((over.sub ?? over.amount ?? 15) * 100),
+          ...(over.code ? { checkout_code: over.code } : {}),
+        },
+      },
+    });
+
+  // Self-referral earns nothing.
+  const self = payload(users.referrer, { cs: "cs_ref_self", payment_id: "p_self", ref: code });
+  const rs = await handleCoinpayWebhook(self, sign(self));
+  assert.equal(rs.body.granted, true);
+  assert.equal(rs.body.referralReward, undefined);
+  assert.equal((await r.couponsOf(users.referrer.id)).length, 0);
+
+  // The referred user's first purchase earns the referrer a coupon.
+  const b1 = payload(users.referred, { cs: "cs_ref_1", payment_id: "p_ref_1", ref: code });
+  const r1 = await handleCoinpayWebhook(b1, sign(b1));
+  assert.equal(r1.body.granted, true);
+  assert.equal(r1.body.referralReward, true);
+  const coupons = await r.couponsOf(users.referrer.id);
+  assert.equal(coupons.length, 1);
+  assert.match(coupons[0].code, /^REF50-[A-Z2-9]{8}$/);
+  assert.equal(coupons[0].percent, 50);
+  assert.equal(await r.referralCount(users.referrer.id), 1);
+  // A replayed delivery and a second purchase earn nothing more.
+  await handleCoinpayWebhook(b1, sign(b1));
+  const b2 = payload(users.referred, { cs: "cs_ref_2", payment_id: "p_ref_2", ref: code });
+  assert.equal((await handleCoinpayWebhook(b2, sign(b2))).body.referralReward, undefined);
+  assert.equal((await r.couponsOf(users.referrer.id)).length, 1);
+
+  const coupon = coupons[0].code;
+  // Checkout: discount() prices it, pay() refuses anyone but the owner.
+  assert.deepEqual(await r.discountFor(coupon.toLowerCase()), { percent: 50, label: "Referral reward: 50% off" });
+  assert.equal(await r.discountFor("NOPE-123"), null);
+  await assert.rejects(r.assertCouponUsable(coupon, users.stranger.id), (e) => e.code === "coupon_not_yours");
+  await r.assertCouponUsable(coupon, users.referrer.id);
+
+  // Someone else paying half with the code is not granted.
+  const theft = payload(users.stranger, { cs: "cs_ref_theft", payment_id: "p_theft", plan: "studio", amount: 39.5, sub: 79, code: coupon });
+  assert.match((await handleCoinpayWebhook(theft, sign(theft))).body.ignored, /amount/);
+
+  // The owner pays half for Studio: granted, coupon spent.
+  const use = payload(users.referrer, { cs: "cs_ref_use", payment_id: "p_use", plan: "studio", amount: 39.5, sub: 79, code: coupon });
+  const ru = await handleCoinpayWebhook(use, sign(use));
+  assert.equal(ru.body.granted, true);
+  assert.equal(ru.body.coupon, coupon);
+  assert.equal(await r.discountFor(coupon), null, "used once");
+  await assert.rejects(r.assertCouponUsable(coupon, users.referrer.id), (e) => e.code === "coupon_used");
 });
