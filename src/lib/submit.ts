@@ -8,6 +8,8 @@ import { notifyReviewers } from "@/lib/review";
 import { isCrawlerSource } from "@/lib/crawler-submit";
 import { registrableDomain } from "@/lib/domain";
 import { notifyBatchIfSettled } from "@/lib/submitter-mail";
+import { previewOf } from "@/lib/guided";
+import type { Preview } from "@/lib/guided";
 
 /**
  * Feed submission, the site-specific half.
@@ -357,50 +359,87 @@ export async function recoverBatch(batchId: string): Promise<boolean> {
  * it (decideSubmission).
  */
 export async function listFeed(input: string): Promise<Outcome> {
+  return (await inspectFeed(input)).outcome;
+}
+
+/**
+ * The read-only half of the guided add (/submit/check): what listFeed would
+ * say about this address, plus what the feed looks like, without writing a
+ * row, telling a reviewer or forwarding anything. A feed already waiting for
+ * review is reported as `queued`, so the check page can say so rather than
+ * invite a second copy into the queue.
+ */
+export type Check =
+  | { ok: false; error: string; message: string }
+  | { ok: true; existing: { slug: string; title: string; feedUrl: string } }
+  | { ok: true; existing: null; queued: boolean; preview: Preview; host: string };
+
+export async function checkSubmission(input: string): Promise<Check> {
+  const { outcome, feed } = await inspectFeed(input);
+  if (outcome.status === "rejected") return { ok: false, error: outcome.error, message: outcome.message };
+  if (outcome.status !== "review") {
+    return { ok: true, existing: { slug: outcome.slug, title: outcome.title, feedUrl: outcome.feedUrl } };
+  }
+  await ensureReviewColumns();
+  const waiting = await one<{ id: string }>(
+    "SELECT id FROM submissions WHERE feed_url = ? AND status = 'review' LIMIT 1",
+    [outcome.feedUrl],
+  );
+  return {
+    ok: true,
+    existing: null,
+    queued: Boolean(waiting),
+    preview: previewOf(feed as ParsedFeed, outcome.feedUrl),
+    host: outcome.row.host,
+  };
+}
+
+/** listFeed's rules, returning the parsed feed alongside the outcome when one was read. */
+async function inspectFeed(input: string): Promise<{ outcome: Outcome; feed?: ParsedFeed }> {
   const known = await existing(input);
-  if (known) return { status: "existing", ...known };
+  if (known) return { outcome: { status: "existing", ...known } };
 
   const r = await resolveFeed(input, { kind: "podcast", timeoutMs: 10_000, userAgent: USER_AGENT, maxCandidates: 12 });
   if (!r.ok) {
-    return { status: "rejected", error: r.error, message: explainError(r.error) };
+    return { outcome: { status: "rejected", error: r.error, message: explainError(r.error) } };
   }
   const feedUrl = r.feedUrl;
   const feed = r.feed;
 
   const already = await existing(feedUrl);
-  if (already) return { status: "existing", ...already };
+  if (already) return { outcome: { status: "existing", ...already }, feed };
 
   const host = hostOf(feedUrl);
-  if (!host) return { status: "rejected", error: "invalid-url", message: explainError("invalid-url") };
+  if (!host) return { outcome: { status: "rejected", error: "invalid-url", message: explainError("invalid-url") }, feed };
 
   // The same show under another feed URL. The Podcast Index carries many
   // shows by a feed address the site no longer advertises (a CDN moved, a
   // query string was added), so a publisher who submits their site would
   // otherwise be listed twice, as title and title-2.
   const twin = await sameShow(feed.title, [host, hostOf(feed.link ?? "") ?? ""]);
-  if (twin) return { status: "existing", ...twin };
+  if (twin) return { outcome: { status: "existing", ...twin }, feed };
   if (!feed.title) {
-    return { status: "rejected", error: "not-eligible", message: "The feed has no title." };
+    return { outcome: { status: "rejected", error: "not-eligible", message: "The feed has no title." }, feed };
   }
 
   const row = rowFromFeed(feed, feedUrl, host);
   const ageDays = (now() - row.newest_pubdate) / 86400;
   if (!row.newest_pubdate || ageDays > CUTOFF_DAYS) {
-    return {
+    return { feed, outcome: {
       status: "rejected",
       error: "not-eligible",
       message: `The newest episode is ${row.newest_pubdate ? `${Math.round(ageDays)} days` : "undated"} old; the directory lists shows that published inside the last ${CUTOFF_DAYS} days.`,
-    };
+    } };
   }
   if (row.per_week !== null && row.per_week >= 70) {
-    return {
+    return { feed, outcome: {
       status: "rejected",
       error: "not-eligible",
       message: "The feed averages ten or more episodes a day, which is the shape of a bulk dump rather than a show.",
-    };
+    } };
   }
 
-  return { status: "review", title: feed.title, feedUrl, row };
+  return { outcome: { status: "review", title: feed.title, feedUrl, row }, feed };
 }
 
 /** A show already listed under this feed URL, by either spelling of the scheme. */
