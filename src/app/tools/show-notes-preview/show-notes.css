@@ -1,0 +1,34 @@
+.sn-page { padding-top: 30px; }
+.sn-page h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
+.sn-lede { font-size: 16.5px; max-width: 70ch; margin: 0 0 8px; }
+.sn-approx { font-size: 13.5px; max-width: 80ch; }
+.sn-tool { margin: 20px 0 30px; }
+.sn-load { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 8px; }
+.sn-load label, .sn-input { display: grid; gap: 5px; font-size: 13.5px; color: var(--muted); }
+.sn-load label { flex: 1 1 240px; }
+.sn-load input, .sn-load select, .sn-input textarea {
+  font: inherit; font-size: 14.5px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; min-width: 0;
+}
+.sn-input { margin: 12px 0 10px; }
+.sn-input textarea { font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1.5; resize: vertical; width: 100%; box-sizing: border-box; }
+.sn-status { margin: 4px 0; font-size: 13.5px; }
+.sn-count { align-self: center; font-size: 13px; margin-left: auto; }
+.sn-warnings ul { padding-left: 18px; margin: 0; display: grid; gap: 6px; }
+.sn-w { font-size: 14.5px; }
+.sn-warn b { color: #b45309; }
+.sn-info b { color: var(--muted); }
+.sn-ok { color: #15803d; }
+.sn-previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 18px; }
+.sn-pane { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+.sn-pane .sec { margin-top: 0; }
+.sn-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 12px 0 6px; }
+.sn-list { font-size: 14px; line-height: 1.45; color: var(--muted); border-left: 3px solid var(--border); padding-left: 10px; }
+.sn-render { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; max-height: 520px; overflow: auto; }
+.sn-apple .sn-render { font-family: -apple-system, "SF Pro Text", ui-sans-serif, system-ui, sans-serif; }
+.sn-apple .sn-render p { margin: 0 0 0.8em; }
+.sn-apple .sn-render a { color: #8b3dff; }
+.sn-plain { white-space: pre-line; font-family: "Circular", ui-sans-serif, system-ui, sans-serif; }
+.sn-cta { margin: 10px 0 24px; padding: 20px 22px; background: var(--accent-soft); border: 1px solid var(--border); border-radius: 16px; }
+.sn-cta h2 { margin: 0 0 6px; font-size: 20px; }
+.sn-cta p { margin: 0 0 12px; max-width: 70ch; }

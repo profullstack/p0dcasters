@@ -163,6 +163,32 @@ export async function GET() {
           },
         },
       },
+      "/api/v1/tools/show-notes-preview": {
+        get: {
+          summary: "Preview a listed show's own notes in Apple Podcasts and Spotify",
+          operationId: "previewShowNotesForShow",
+          description: "Reads the show's feed live. No `episode` previews the show description; `episode=0` is the newest episode. Without `show` it returns usage. An approximation: neither app publishes its renderer.",
+          parameters: [
+            { name: "show", in: "query", required: false, schema: { type: "string" }, description: "Show slug, or its p0dcasters.com/podcast/<slug> URL" },
+            { name: "episode", in: "query", required: false, schema: { type: "integer", minimum: 0, maximum: 19 } },
+          ],
+          responses: {
+            200: { description: "{ show, episodes: [{ index, title }], feedRead, source: { kind, title, field, html }, appleHtml, appleList, spotifyText, spotifyList, chars, isHtml, warnings: [{ level, code, message }], note }" },
+            404: { description: "No such show" },
+          },
+        },
+        post: {
+          summary: "Preview any show notes in Apple Podcasts and Spotify",
+          operationId: "previewShowNotes",
+          description: "Send JSON {\"html\": \"...\"} (HTML or plain text, up to 100,000 characters). appleHtml is rebuilt from an allowlist (p, br, a, ul, ol, li, b, strong, i, em; href http(s)/mailto only) and safe to render. Nothing is stored.",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["html"], properties: { html: { type: "string", maxLength: 100000 } } } } } },
+          responses: {
+            200: { description: "{ appleHtml, appleList, spotifyText, spotifyList, chars, isHtml, warnings: [{ level, code, message }], note }" },
+            400: { description: "Missing or unreadable body" },
+            413: { description: "Notes over 100,000 characters" },
+          },
+        },
+      },
       "/api/v1/newsletter/send": {
         post: {
           summary: "Run one pass of the weekly send (admins only)",

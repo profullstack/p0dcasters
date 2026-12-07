@@ -211,6 +211,9 @@ export default async function Show({ params }: { params: Promise<{ slug: string 
               title={p.title}
               text={clamp(p.description, 140)}
             />
+            <Link className="btn" href={`/podcast/${encodeURIComponent(p.slug)}/share`} title="A share page with every podcast app, plus a QR code">
+              Share kit
+            </Link>
             <a className="btn" href={site} rel="noopener nofollow">
               Website
             </a>
