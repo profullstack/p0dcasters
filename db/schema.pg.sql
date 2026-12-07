@@ -371,3 +371,28 @@ create table if not exists studio_api_keys (
   created_at bigint not null,
   last_used_at bigint
 );
+-- Referrals (src/lib/studio/referrals.ts): one link per user, a 50%-off
+-- single-use coupon to the referrer when a referred user first pays.
+create table if not exists studio_referral_codes (
+  user_id bigint primary key references users(id) on delete cascade,
+  code text not null unique,
+  created_at bigint not null
+);
+create table if not exists studio_referrals (
+  referred_user_id bigint primary key,
+  referrer_id bigint not null references users(id) on delete cascade,
+  payment_ref text not null,
+  coupon_code text not null,
+  created_at bigint not null
+);
+create index if not exists i_studio_referrals_referrer on studio_referrals(referrer_id);
+create table if not exists studio_coupons (
+  code text primary key,
+  owner_id bigint not null references users(id) on delete cascade,
+  percent integer not null,
+  reason text not null,
+  created_at bigint not null,
+  redeemed_at bigint,
+  redeemed_ref text
+);
+create index if not exists i_studio_coupons_owner on studio_coupons(owner_id);

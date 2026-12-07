@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth/session";
 import { now } from "@/lib/auth/crypto";
 import { exec, n, q1 } from "./db";
 import { PLANS, TERM_MONTHS, isPaidPlan, type Term } from "./plans";
+import { assertCouponUsable, discountFor, redeemCoupon, refFromRequest, requiredCents, rewardReferral } from "./referrals";
 
 /**
  * Buying a plan: CoinPay only (no cards). One @profullstack/checkout page per
@@ -60,13 +61,30 @@ export function studioCheckout(tier: "solo" | "studio"): Checkout {
       const u = await currentUser().catch(() => null);
       return u ? { id: String(u.id), email: u.email } : null;
     },
-    pay: coinpay({
-      apiKey: () => env("COINPAY_API_KEY") || env("COINPAY_X402_KEY") || "",
-      property: SITE,
-      successUrl: `${SITE_URL}/studio?paid=1`,
-      cancelUrl: `${SITE_URL}/studio/checkout/${tier}`,
-      metadata: (order: { option: { id: string } }) => ({ type: "studio_plan", studio_plan: tier, studio_term: order.option.id }),
-    }),
+    discountLabel: "Have a referral code?",
+    discount: (code: string) => discountFor(code),
+    errors: {
+      coupon_not_yours: "That code belongs to another account. Codes work only for the person who earned them.",
+      coupon_used: "That code has already been used.",
+    },
+    // A coupon is checked against the signed-in buyer before any money moves,
+    // and the referral cookie (if any) rides along in the payment metadata.
+    pay: async (order, ctx) => {
+      await assertCouponUsable(order.code, order.account.id);
+      const ref = refFromRequest(ctx?.request);
+      return coinpay({
+        apiKey: () => env("COINPAY_API_KEY") || env("COINPAY_X402_KEY") || "",
+        property: SITE,
+        successUrl: `${SITE_URL}/studio?paid=1`,
+        cancelUrl: `${SITE_URL}/studio/checkout/${tier}`,
+        metadata: (o: { option: { id: string } }) => ({
+          type: "studio_plan",
+          studio_plan: tier,
+          studio_term: o.option.id,
+          ...(ref ? { studio_ref: ref } : {}),
+        }),
+      })(order);
+    },
   });
   cache.set(tier, c);
   return c;
@@ -139,11 +157,23 @@ export async function handleCoinpayWebhook(rawBody: string, signature: string | 
   if (!isPaidPlan(plan) || !term || !Number.isInteger(userId) || userId <= 0) {
     return { status: 200, body: { ok: true, ignored: "incomplete studio metadata" } };
   }
-  // Charged amount must cover the price of what is being granted.
+  // Charged amount must cover the price of what is being granted, less the
+  // buyer's own referral coupon when the order carried one.
   const priceCents = PLANS[plan].price![term] * 100;
+  const { cents: dueCents, coupon } = await requiredCents(priceCents, order?.code ?? "", userId);
   const paidCents = order?.totalCents ?? Math.round(ev.amountUsd * 100);
-  if (paidCents < priceCents) return { status: 200, body: { ok: true, ignored: "amount below the plan price" } };
+  if (paidCents < dueCents) return { status: 200, body: { ok: true, ignored: "amount below the plan price" } };
   const ref = ev.checkoutSessionId || ev.paymentId || ev.eventId;
   const r = await grantPlan({ ref, userId, plan, term, amountCents: paidCents, paymentId: ev.paymentId });
-  return { status: 200, body: { ok: true, granted: r.granted, plan, term, expiresAt: r.expiresAt } };
+  let referral: string | null = null;
+  if (r.granted) {
+    // Paid at the coupon's price: the coupon is spent (a second concurrent
+    // checkout with the same code still gets what it paid for).
+    if (coupon && !(await redeemCoupon(coupon.code, userId, ref))) console.warn(`[studio] coupon ${coupon.code} was already used; granted ${ref} anyway`);
+    referral = await rewardReferral({ buyerId: userId, refCode: String(meta.studio_ref ?? ""), paymentRef: ref }).catch((err) => {
+      console.error("[studio] referral reward failed:", err instanceof Error ? err.message : err);
+      return null;
+    });
+  }
+  return { status: 200, body: { ok: true, granted: r.granted, plan, term, expiresAt: r.expiresAt, ...(coupon ? { coupon: coupon.code } : {}), ...(referral ? { referralReward: true } : {}) } };
 }
