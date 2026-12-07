@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { LivePanel } from "./Outlets";
 
 /**
  * The room page: lobby, call, and the local recorder.
@@ -589,6 +590,8 @@ export default function StudioRoom({ slug }: { slug: string }) {
               </figure>
             ))}
           </section>
+
+          {isOwner && me?.isHost ? <LivePanel slug={slug} local={localRef.current} remote={remote} /> : null}
 
           <section className="panel studio-controls">
             <div className="studio-buttons">

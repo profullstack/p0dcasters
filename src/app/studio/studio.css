@@ -75,3 +75,11 @@
 .studio-tracks th, .studio-tracks td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .studio-checkout-foot { text-align: center; margin-top: 18px; }
 .btn.primary { background: var(--studio-accent, var(--accent)); border-color: var(--studio-accent, var(--accent)); color: #fff; }
+
+/* Publish and go live (nixamp, PairUX) */
+.studio-connections { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.studio-connections > li { border: 1px solid var(--line, #3333); border-radius: 10px; padding: 12px; }
+.studio-connections > li p { margin: 0 0 8px; }
+.studio-live { margin-block: 12px; }
+.studio-live p { margin: 0; }
+.studio-error { color: #c0392b; }

@@ -16,6 +16,8 @@ import { publicRow } from "@/lib/review-row";
 import { cleanEmail } from "@/lib/submitter-mail";
 import { userFromBearer, effectivePlan } from "@/lib/studio/auth";
 import { roomBySlug, roomsOf, roomById, sessionById, sessionView, sessionsOfRoom, siteBase } from "@/lib/studio/core";
+import { connectionsOf } from "@/lib/studio/connect";
+import { liveOf, liveView, pairuxRecordings, publishToNixamp } from "@/lib/studio/outlets";
 
 /**
  * What an agent can do with the directory.
@@ -503,6 +505,80 @@ TOOLS.push(
       if (!s || !room || s.owner_id !== user.id) throw toolError("No such session among yours. Try studio_list_sessions.");
       const view = await sessionView(s, room, { links: true });
       return { session: s.id, status: view.status, tracks: view.tracks.filter((t) => t.status === "ready") };
+    },
+  },
+  {
+    name: "studio_connections",
+    title: "Linked nixamp and PairUX accounts",
+    description:
+      "Which of nixamp and PairUX this Studio account has linked over OAuth 2.1, as whom, and the link a person opens (signed in to p0dcasters) to connect one. Needs Authorization: Bearer p0ds_....",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(_args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      return { connections: await connectionsOf(user.id) };
+    },
+  },
+  {
+    name: "studio_publish_to_nixamp",
+    title: "Publish a Studio session to nixamp",
+    description:
+      "Plays a finished session's tracks on the owner's nixamp server (every ready audio track unless track ids are given). Needs nixamp linked (studio_connections) and Authorization: Bearer p0ds_....",
+    inputSchema: {
+      type: "object",
+      properties: {
+        session: { type: "string", description: "The session id (s_..., from studio_list_sessions)." },
+        server: { type: "string", description: "A nixamp server id; the first one when omitted." },
+        tracks: { type: "array", items: { type: "string" }, description: "Track ids to publish (from studio_get_track_links)." },
+      },
+      required: ["session"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    async run(args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      const s = await sessionById(String(args?.session ?? "").trim());
+      const room = s ? await roomById(s.room_id) : null;
+      if (!s || !room || s.owner_id !== user.id) throw toolError("No such session among yours. Try studio_list_sessions.");
+      const tracks = Array.isArray(args?.tracks) ? (args.tracks as unknown[]).map(String).slice(0, 20) : undefined;
+      try {
+        return await publishToNixamp(user.id, s, room, { server: args?.server ? String(args.server) : undefined, tracks });
+      } catch (e) {
+        throw toolError(e instanceof Error ? e.message : String(e));
+      }
+    },
+  },
+  {
+    name: "studio_live_status",
+    title: "Is a Studio room live",
+    description:
+      "Whether one of your rooms is streaming live to nixamp or PairUX right now, since when, and the listen link. Going live happens in the room page, which sends the mix of everyone in the call. Needs Authorization: Bearer p0ds_....",
+    inputSchema: {
+      type: "object",
+      properties: { room: { type: "string", description: "The room's slug (from studio_list_rooms)." } },
+      required: ["room"],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      const room = await roomBySlug(String(args?.room ?? "").trim());
+      if (!room || room.owner_id !== user.id) throw toolError("No such room among yours. Try studio_list_rooms.");
+      return { room: room.slug, live: liveView(await liveOf(room.id)) };
+    },
+  },
+  {
+    name: "studio_pairux_recordings",
+    title: "Your PairUX recordings",
+    description:
+      "PairUX's own server-side recordings for the linked PairUX account, newest first, with status, length and playback link. Needs PairUX linked (studio_connections) and Authorization: Bearer p0ds_....",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(_args, ctx) {
+      const user = await studioCaller(ctx as ToolContext);
+      try {
+        return { recordings: await pairuxRecordings(user.id) };
+      } catch (e) {
+        throw toolError(e instanceof Error ? e.message : String(e));
+      }
     },
   },
 );

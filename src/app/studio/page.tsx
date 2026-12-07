@@ -7,6 +7,8 @@ import { q } from "@/lib/studio/db";
 import { PAID, PLANS, featureRows, yearlySaving, type Plan } from "@/lib/studio/plans";
 import { REFERRAL_PERCENT, couponsOf, referralCodeFor, referralCount } from "@/lib/studio/referrals";
 import { ApiKeys, CopyLink, CreateRoom, DeleteSession, RoomSettings, Seats } from "@/components/studio/StudioForms";
+import { Connections, PairuxRecordings, PublishToNixamp } from "@/components/studio/Outlets";
+import { connectionsOf } from "@/lib/studio/connect";
 
 export const dynamic = "force-dynamic";
 
@@ -166,7 +168,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const [eff, used, rooms, keys, refCode, coupons, referred] = await Promise.all([
+  const [eff, used, rooms, keys, refCode, coupons, referred, conns] = await Promise.all([
     effectivePlan(user),
     secondsThisMonth(user.id),
     roomsOf(user.id),
@@ -174,7 +176,11 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     referralCodeFor(user.id),
     couponsOf(user.id),
     referralCount(user.id),
+    connectionsOf(user.id),
   ]);
+  const nixampLinked = conns.some((c) => c.provider === "nixamp" && c.connected);
+  const pairuxLinked = conns.some((c) => c.provider === "pairux" && c.connected);
+  const flash = connectFlash(params.connect);
   const seats = eff.plan.seats > 1 && eff.source === "own" ? (await q<{ email: string }>("SELECT email FROM studio_seats WHERE owner_id = ? ORDER BY created_at", [user.id])).map((r) => r.email) : [];
   const roomData = await Promise.all(
     rooms.map(async (room) => ({ room, sessions: await Promise.all((await sessionsOfRoom(room, 20)).map((s) => sessionView(s, room, { links: false }))) })),
@@ -223,6 +229,16 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         </p>
       ) : null}
 
+      <section className="panel" id="connections">
+        <h2>Publish and go live</h2>
+        <p className="muted">
+          Link nixamp and PairUX with OAuth (sign in with CoinPay on either side if that is how you use them). Then go live
+          from a room while you record, and send finished sessions to your nixamp server. Unlinking revokes our access there.
+        </p>
+        <Connections initial={conns} flash={flash} />
+        {pairuxLinked ? <PairuxRecordings /> : null}
+      </section>
+
       <section className="panel">
         <h2>New room</h2>
         <CreateRoom />
@@ -270,7 +286,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
                       <b>{when(s.startedAt)}</b> · {clock(s.durationSeconds)} ·{" "}
                       {s.status === "ready" ? "ready" : s.status === "recording" ? "recording now" : "finishing uploads"}
                       {s.expiresAt ? <span className="muted small"> · deleted {new Date(s.expiresAt * 1000).toLocaleDateString("en-US", { dateStyle: "medium" })}</span> : null}{" "}
-                      <DeleteSession id={s.id} />
+                      <DeleteSession id={s.id} />{" "}
+                      {nixampLinked && s.status === "ready" ? <PublishToNixamp id={s.id} /> : null}
                     </p>
                     {s.tracks.length === 0 ? (
                       <p className="muted small">No tracks were uploaded.</p>
@@ -346,8 +363,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <h2>CLI and MCP</h2>
         <p className="muted">
           A personal key lets the <Link href="/cli">p0d CLI</Link> (<code>p0d studio rooms</code>, <code>p0d studio sessions &lt;room&gt;</code>,{" "}
-          <code>p0d studio tracks &lt;session&gt;</code>) and the <Link href="/mcp">MCP server</Link> list your rooms, sessions and
-          track links. Send it as <code>Authorization: Bearer p0ds_…</code>.
+          <code>p0d studio tracks &lt;session&gt;</code>, <code>p0d studio connect nixamp</code>, <code>p0d studio publish &lt;session&gt;</code>) and the <Link href="/mcp">MCP server</Link> list your rooms, sessions and
+          track links. <code>p0d login</code> makes one for you through the browser; or make one here and send it as{" "}
+          <code>Authorization: Bearer p0ds_…</code>.
         </p>
         <ApiKeys keys={keys} />
       </section>
@@ -356,4 +374,26 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       <p className="muted small">Prices: {PAID.map((id) => `${PLANS[id].name} $${PLANS[id].price!.month}/mo or $${PLANS[id].price!.year}/yr`).join(", ")}.</p>
     </div>
   );
+}
+
+/** The ?connect=<provider>:<status> the OAuth callback lands with, in words. */
+function connectFlash(raw: string | string[] | undefined): string | null {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  if (!v) return null;
+  const [p, status] = v.split(":");
+  const name = p === "pairux" ? "PairUX" : p === "nixamp" ? "nixamp" : "That service";
+  switch (status) {
+    case "ok":
+      return `${name} is linked.`;
+    case "denied":
+      return `${name} was not linked: you chose not to allow it.`;
+    case "expired":
+      return `That ${name} link took too long or was already used. Try Connect again.`;
+    case "wrong_account":
+      return `That ${name} link was started by a different p0dcasters account. Sign in as that account, or start again here.`;
+    case "unavailable":
+      return `${name} is not answering right now. Try again in a minute.`;
+    default:
+      return `${name} could not be linked. Try again.`;
+  }
 }
