@@ -126,3 +126,32 @@ test('review needs a token', async () => {
   const o = io();
   assert.equal(await run(['review'], o), 1);
 });
+
+test('studio: needs a key, then lists rooms, sessions and track links', async () => {
+  const none = io();
+  assert.equal(await run(['studio', 'rooms'], none), 1);
+  assert.match(none.err_.join('\n'), /P0D_STUDIO_KEY/);
+
+  const t = io({
+    '/api/v1/studio/me': { plan: { id: 'solo', name: 'Solo' }, expiresAt: null, usage: { minutesLeft: 590 } },
+    '/api/v1/studio/rooms': { rooms: [{ slug: 'show-ab12', name: 'Show', url: 'https://p0dcasters.com/studio/r/show-ab12' }] },
+    '/api/v1/studio/rooms/show-ab12/sessions': {
+      room: 'show-ab12',
+      sessions: [{ id: 's_1', startedAt: 1700000000, durationSeconds: 600, status: 'ready', tracks: [{ participant: 'Ann', kind: 'audio', status: 'ready', bytes: 2048 }] }],
+    },
+    '/api/v1/studio/sessions/s_1': {
+      session: { id: 's_1', status: 'ready', tracks: [{ status: 'ready', url: 'https://p0dcasters.com/api/v1/studio/tracks/t_1/download?exp=1&sig=x' }, { status: 'failed' }] },
+    },
+  });
+  t.env.P0D_STUDIO_KEY = 'p0ds_test';
+  assert.equal(await run(['studio', 'rooms'], t), 0);
+  assert.match(t.out_.join('\n'), /plan Solo · 590 min left/);
+  assert.match(t.out_.join('\n'), /show-ab12  Show  https:\/\/p0dcasters\.com\/studio\/r\/show-ab12/);
+  assert.equal(t.calls[0].init.headers.authorization, 'Bearer p0ds_test');
+  assert.equal(await run(['studio', 'sessions', 'show-ab12'], t), 0);
+  assert.match(t.out_.join('\n'), /s_1 .* 10 min  ready/);
+  assert.match(t.out_.join('\n'), /Ann audio  ready  2 KB/);
+  t.out_.length = 0;
+  assert.equal(await run(['studio', 'tracks', 's_1'], t), 0);
+  assert.deepEqual(t.out_, ['https://p0dcasters.com/api/v1/studio/tracks/t_1/download?exp=1&sig=x']);
+});

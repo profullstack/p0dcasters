@@ -82,7 +82,11 @@ export const gateway = createGateway({
   // endpoint keeps its own per-caller budget in lib/throttle.ts.
   // /api/v1/mcp/oauth/ is the open sign-in those same clients insist on
   // (lib/mcp/open-oauth.ts); /.well-known/ is open by default.
-  openPaths: ["/llms.txt", "/skill.md", "/api/mcp", "/api/v1/mcp/oauth/"],
+  // /api/v1/studio/ is the podcast recorder: every route there needs a session,
+  // a p0ds_ key or a room's participant token, so there is nothing to crawl and
+  // the p0d CLI must reach it without a browser's headers. CoinPay posts the
+  // payment webhook from its own servers.
+  openPaths: ["/llms.txt", "/skill.md", "/api/mcp", "/api/v1/mcp/oauth/", "/api/v1/studio/", "/api/webhooks/coinpay"],
   training: TRAINING,
   retrieval: RETRIEVAL,
   denyCidrs: OVH_VPS_RANGES,
