@@ -16,7 +16,12 @@ if os.path.exists(PREV):
         old.close()
     except Exception as e:
         print("previous slugs unreadable:", e)
-if os.path.exists(DST): os.remove(DST)
+# Build beside the destination and swap it in only once it is complete. Until
+# 2026-12-20 this removed DST up front, so a run killed part way (earlyoom
+# SIGTERMs python first when the box is short of memory) left no previous build
+# behind, and the retry lost every slug the last build had given out.
+TMP=DST+".tmp"
+if os.path.exists(TMP): os.remove(TMP)
 print(f"previous slugs kept: {len(prev_slugs):,}")
 
 src=sqlite3.connect(f"file:{SRC}?mode=ro",uri=True)
@@ -157,7 +162,7 @@ def clean(s):
     s=re.sub(r"&(nbsp|amp|lt|gt|quot|#39|#x27);"," ",s)
     return re.sub(r"\s+"," ",s).strip()
 
-out=sqlite3.connect(DST)
+out=sqlite3.connect(TMP)
 out.execute("PRAGMA journal_mode=OFF")
 out.execute("""CREATE TABLE podcasts(
  id INTEGER PRIMARY KEY, slug TEXT NOT NULL, guid TEXT, feed_url TEXT NOT NULL, title TEXT NOT NULL,
@@ -248,4 +253,5 @@ print("distinct hosts:", out.execute("SELECT COUNT(DISTINCT host) FROM podcasts"
 print("categories:", out.execute("SELECT COUNT(DISTINCT category) FROM podcasts WHERE category IS NOT NULL").fetchone()[0])
 print("languages:", out.execute("SELECT COUNT(DISTINCT lang_base) FROM podcasts WHERE lang_base IS NOT NULL").fetchone()[0])
 out.execute("VACUUM"); out.close()
+os.replace(TMP,DST)
 print("size MB:", round(os.path.getsize(DST)/1e6,1))
