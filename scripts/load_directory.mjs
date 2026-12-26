@@ -243,6 +243,7 @@ await c.batch(
     "CREATE INDEX i_lang ON podcasts(lang_base)",
     "CREATE INDEX i_host ON podcasts(host)",
     "CREATE INDEX i_score ON podcasts(score DESC)",
+    "CREATE INDEX i_feed_url ON podcasts(feed_url)",
     "CREATE INDEX i_new ON podcasts(newest_pubdate DESC)",
     "CREATE INDEX i_search ON podcasts USING gin (p0d_search_vector(title, host, author, description))",
     "SELECT setval(pg_get_serial_sequence('podcasts', 'id'), (SELECT COALESCE(MAX(id), 1) FROM podcasts))",
