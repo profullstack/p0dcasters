@@ -242,6 +242,8 @@ create index if not exists i_cat on podcasts(category);
 create index if not exists i_lang on podcasts(lang_base);
 create index if not exists i_host on podcasts(host);
 create index if not exists i_score on podcasts(score desc);
+-- The refresher updates one show at a time by its feed.
+create index if not exists i_feed_url on podcasts(feed_url);
 create index if not exists i_new on podcasts(newest_pubdate desc);
 create index if not exists i_search on podcasts using gin (p0d_search_vector(title, host, author, description));
 
