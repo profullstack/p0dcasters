@@ -35,7 +35,7 @@ export default async function CheckoutPage({
       <Checkout view={view} />
       <p className="muted small studio-checkout-foot">
         Not the plan you wanted? <Link href={`/studio/checkout/${other.id}`}>{other.name} instead</Link> ·{" "}
-        <Link href="/studio#plans">Compare plans</Link>
+        <Link href="/studio#plans">Compare plans</Link> · <Link href="/pricing">Pricing</Link>
       </p>
     </div>
   );

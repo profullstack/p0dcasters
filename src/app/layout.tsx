@@ -139,7 +139,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           data-mcp="/api/mcp"
           data-search-api="/api/search?q={query}&limit={limit}"
           data-search="/search?q={query}"
-          data-pages={JSON.stringify({ podcasts: "/podcasts", radio: "/radio", tv: "/tv", browse: "/browse", networks: "/networks", add_a_show: "/submit", about: "/about" })}
+          data-pages={JSON.stringify({ podcasts: "/podcasts", radio: "/radio", tv: "/tv", browse: "/browse", networks: "/networks", add_a_show: "/submit", pricing: "/pricing", about: "/about" })}
         />
       </head>
       {/*
@@ -188,6 +188,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               links={[
                 { label: "Podcast Index", href: "https://podcastindex.org" },
                 { label: "About", href: "/about" },
+                { label: "Pricing", href: "/pricing" },
                 { label: "Contact", href: "/contact" },
                 { label: "Privacy", href: "/privacy" },
                 { label: "Terms", href: "/terms" },

@@ -1,4 +1,5 @@
 import { cachedDb } from "@/lib/cached-db";
+import { PAID, PLANS } from "@/lib/studio/plans";
 
 const { count, languageBuckets } = cachedDb(86400);
 
@@ -15,6 +16,8 @@ export async function GET() {
     languageBuckets(),
   ]);
   const top = langs.slice(0, 8).map((l) => l.code).join(", ");
+  // The Studio prices, from the one file that sets them (lib/studio/plans.ts).
+  const paidPlans = PAID.map((id) => `${PLANS[id].name} $${PLANS[id].price!.month} a month or $${PLANS[id].price!.year} a year`).join(", ");
 
   const body = `# p0dcasters
 
@@ -38,6 +41,9 @@ p0dcasters is operated by Profullstack. Contact: hello@p0dcasters.com
 - [Terms](https://p0dcasters.com/terms): Free, no paid tier, nothing hosted here.
 - [Privacy](https://p0dcasters.com/privacy): What an account stores and how to delete it.
 - [Contact](https://p0dcasters.com/contact): Listing, removal, corrections, security.
+- [Pricing](https://p0dcasters.com/pricing): The directory is free. Studio, the podcast recorder
+  in the browser at /studio, has a ${PLANS.free.name} plan and paid plans: ${paidPlans}.
+  Paid once per term through CoinPay; nothing renews by itself.
 
 ## Browsing it
 

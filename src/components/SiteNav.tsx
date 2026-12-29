@@ -29,6 +29,7 @@ const PRIMARY = [
 
 const MORE = [
   { href: "/studio", label: "Studio" },
+  { href: "/pricing", label: "Pricing" },
   { href: "/tools/show-notes-preview", label: "Show notes preview" },
   { href: "/networks", label: "Networks" },
   { href: "/self-hosted", label: "Self-hosted" },
