@@ -37,7 +37,7 @@ test('Lightpanda may still read robots.txt', async () => {
 test('the MCP endpoint is never sold, whatever the client calls itself', async () => {
   for (const ua of ['anthropic-ai/1.0', 'ClaudeBot/1.0', CHROME, 'Lightpanda/1.0']) {
     const res = await gate(
-      new Request('https://p0dcasters.com/api/mcp', {
+      new Request('https://p0dcasters.com/mcp', {
         method: 'POST',
         headers: { 'x-forwarded-for': '37.231.157.22', 'user-agent': ua, 'content-type': 'application/json' },
         body: '{}',

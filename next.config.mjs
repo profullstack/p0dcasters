@@ -38,6 +38,25 @@ const nextConfig = {
   serverExternalPackages: ["@profullstack/libsql-pg", "pg"],
   images: { unoptimized: true },
   poweredByHeader: false,
+  // /mcp is a documentation page in a browser and the MCP server for a client
+  // (same rules as rssamp.com). Each test is something only a client sends.
+  async rewrites() {
+    const mcp = (key, value) => ({
+      source: "/mcp",
+      has: [{ type: "header", key, ...(value ? { value } : {}) }],
+      destination: "/api/mcp",
+    });
+    return {
+      beforeFiles: [
+        mcp("mcp-protocol-version"),
+        mcp("accept", ".*text/event-stream.*"),
+        mcp("access-control-request-method"),
+        mcp("content-type", ".*application/json.*"),
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

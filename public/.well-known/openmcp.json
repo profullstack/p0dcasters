@@ -1,6 +1,6 @@
 {
   "openmcp": "0.1",
-  "mcp": "https://p0dcasters.com/api/mcp",
+  "mcp": "https://p0dcasters.com/mcp",
   "name": "p0dcasters",
   "description": "A directory of every live podcast with an RSS feed, on any host: search, read a show, list its episodes, add one, and read or edit the podcaster's OpenProfile.md.",
   "url": "https://p0dcasters.com",

@@ -17,7 +17,7 @@ has no public RSS feed or has not published in 90 days.
 
 ## MCP
 
-\`https://p0dcasters.com/api/mcp\` (Streamable HTTP, stateless, no auth) offers \`search\`,
+\`https://p0dcasters.com/mcp\` (Streamable HTTP, stateless, no auth) offers \`search\`,
 \`get_podcast\`, \`list_episodes\`, \`list_shows\`, \`browse\`, \`directory_stats\` and
 \`submit_feed\`. Discovery file: \`/.well-known/openmcp.json\`. The same calls exist over
 plain HTTP below, described in \`/openapi.json\`.

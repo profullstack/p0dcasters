@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/mcp" },
 };
 
-const ENDPOINT = `${SITE}/api/mcp`;
+const ENDPOINT = `${SITE}/mcp`;
 
 /** The tool table is rendered from the same array the server dispatches on. */
 export default function Mcp() {

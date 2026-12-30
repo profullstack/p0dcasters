@@ -6,7 +6,7 @@ import {
 } from '../src/lib/mcp/open-oauth.ts';
 
 const b64url = (b) => Buffer.from(b).toString('base64url');
-const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+const CALLBACK = 'https://claude.ai/mcp/auth_callback';
 
 test('discovery points the MCP resource at this site as its own authorization server', () => {
   const pr = protectedResourceMetadata();

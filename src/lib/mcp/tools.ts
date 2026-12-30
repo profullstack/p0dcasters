@@ -256,7 +256,7 @@ export const TOOLS: Tool[] = [
 async function principalOf(ctx: ToolContext) {
   const auth = ctx.header("authorization");
   if (!auth) return null;
-  return bearerPrincipal(new Request("https://p0dcasters.com/api/mcp", { headers: { authorization: auth } }));
+  return bearerPrincipal(new Request("https://p0dcasters.com/mcp", { headers: { authorization: auth } }));
 }
 
 function profileResult(slug: string, r: Awaited<ReturnType<typeof renderShowProfile>>, editable: boolean) {
@@ -442,7 +442,7 @@ TOOLS.push(
 async function studioCaller(ctx: ToolContext) {
   const m = /^Bearer\s+(\S+)$/i.exec(ctx.header("authorization")?.trim() ?? "");
   const user = m
-    ? await userFromBearer(m[1], new Request("https://p0dcasters.com/api/mcp", { headers: { authorization: `Bearer ${m[1]}` } }))
+    ? await userFromBearer(m[1], new Request("https://p0dcasters.com/mcp", { headers: { authorization: `Bearer ${m[1]}` } }))
     : null;
   if (!user) throw toolError("Studio tools need your key: make one at https://p0dcasters.com/studio and send Authorization: Bearer p0ds_...");
   return user;

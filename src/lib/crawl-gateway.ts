@@ -74,7 +74,7 @@ export const gateway = createGateway({
   // A refused crawler may still read the map of the site, so the refusal is
   // legible to it rather than a wall. robots.txt and /crawl are always open.
   //
-  // /api/mcp is how an agent uses the directory, not how it copies it, so no
+  // /mcp is how an agent uses the directory, not how it copies it, so no
   // user-agent list or spoofed-browser check ever answers it 402. Connector
   // clients (claude.ai's custom-connector verifier among them) read any non-2xx
   // without WWW-Authenticate as "needs sign-in", find no OAuth metadata and
@@ -86,7 +86,7 @@ export const gateway = createGateway({
   // a p0ds_ key or a room's participant token, so there is nothing to crawl and
   // the p0d CLI must reach it without a browser's headers. CoinPay posts the
   // payment webhook from its own servers.
-  openPaths: ["/llms.txt", "/skill.md", "/api/mcp", "/api/v1/mcp/oauth/", "/api/v1/studio/", "/api/webhooks/coinpay"],
+  openPaths: ["/llms.txt", "/skill.md", "/mcp", "/api/mcp", "/api/v1/mcp/oauth/", "/api/v1/studio/", "/api/webhooks/coinpay"],
   training: TRAINING,
   retrieval: RETRIEVAL,
   denyCidrs: OVH_VPS_RANGES,
