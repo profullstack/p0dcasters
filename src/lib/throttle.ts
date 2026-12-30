@@ -68,6 +68,7 @@ export const throttle = createThrottle({
      */
     { path: "/api/v1/studio/", limit: 400 },
     /* An agent session is many small calls; the MCP endpoint gets the reader budget. */
+    { path: "/mcp", limit: 300 },
     { path: "/api/mcp", limit: 300 },
     /*
      * The machine-readable surfaces stay generous for the same reason they are

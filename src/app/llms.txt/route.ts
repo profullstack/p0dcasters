@@ -97,7 +97,7 @@ p0dcasters is operated by Profullstack. Contact: hello@p0dcasters.com
 - [MCP](https://p0dcasters.com/mcp): search, get_podcast, list_episodes, list_shows,
   browse, directory_stats, submit_feed, get_openprofile, update_openprofile,
   claim_openprofile, get_newsletter and newsletter_preview at
-  https://p0dcasters.com/api/mcp, no key (the two profile writes take an OpenAccess
+  https://p0dcasters.com/mcp, no key (the two profile writes take an OpenAccess
   bearer with scope openprofile:edit).
 - [CLI](https://p0dcasters.com/cli): \`curl -fsSL https://p0dcasters.com/install.sh | sh\`
   installs \`p0d\`: search, show, episodes, submit, opml, profile, newsletter.

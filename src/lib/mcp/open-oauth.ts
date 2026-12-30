@@ -1,9 +1,9 @@
 /**
  * Open OAuth for the MCP endpoint: a sign-in that lets everyone in.
  *
- * /api/mcp needs no credential, but claude.ai's connector flow runs OAuth
+ * /mcp needs no credential, but claude.ai's connector flow runs OAuth
  * discovery and dynamic client registration even for a server marked "no
- * auth" (dev2 nginx, 2026-11-11: POST /api/mcp 200, then the three
+ * auth" (dev2 nginx, 2026-11-11: POST /mcp 200, then the three
  * .well-known lookups and POST /register, all 404 -> "Couldn't register with
  * p0dcasters's sign-in service"). So the site answers every step of that
  * dance and grants nothing by it:
@@ -20,14 +20,16 @@
  */
 
 export const ISSUER = "https://p0dcasters.com";
-export const RESOURCE = `${ISSUER}/api/mcp`;
+export const RESOURCE = `${ISSUER}/mcp`;
+/** The address before 2026-12-30: still answers, and names itself, for clients set up there. */
+export const LEGACY_RESOURCE = `${ISSUER}/api/mcp`;
 const BASE = `${ISSUER}/api/v1/mcp/oauth`;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_S = 30 * 24 * 60 * 60;
 
-export function protectedResourceMetadata() {
+export function protectedResourceMetadata(resource: string = RESOURCE) {
   return {
-    resource: RESOURCE,
+    resource,
     authorization_servers: [ISSUER],
     bearer_methods_supported: ["header"],
     scopes_supported: ["mcp"],
