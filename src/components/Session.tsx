@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
-type Me = { signedIn: boolean; email?: string };
+type Me = { signedIn: boolean; email?: string; adFree?: boolean };
 
 type SessionState = Me & { known: boolean; refresh: () => Promise<void> };
 
@@ -27,9 +27,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/me", { cache: "no-store" });
-      setMe(res.ok ? await res.json() : { signedIn: false });
+      // No answer: we cannot tell who this is, so no ad either.
+      setMe(res.ok ? await res.json() : { signedIn: false, adFree: true });
     } catch {
-      setMe({ signedIn: false });
+      setMe({ signedIn: false, adFree: true });
     } finally {
       setKnown(true);
     }
