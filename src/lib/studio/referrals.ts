@@ -140,7 +140,7 @@ export async function rewardReferral(input: { buyerId: number; refCode: string; 
   const referrerId = await referrerByCode(input.refCode);
   if (!referrerId || referrerId === input.buyerId) return null;
   // First purchase only: the grant has just written this payment, so exactly one row.
-  const paid = await q1<{ c: number }>("SELECT count(*) AS c FROM studio_payments WHERE user_id = ?", [input.buyerId]);
+  const paid = await q1<{ c: number }>("SELECT count(*) AS c FROM studio_payments WHERE user_id = ? AND plan IN ('solo','studio')", [input.buyerId]);
   if (n(paid?.c) !== 1) return null;
   const coupon = `REF50-${randomCode(8)}`;
   const at = now();

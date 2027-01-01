@@ -82,6 +82,12 @@ export const DDL = [
      body TEXT,
      fetched_at INTEGER NOT NULL,
      PRIMARY KEY(feed_url, source))`,
+  // Set by a claim proved with a published code (src/lib/conversions/claims.ts):
+  // who proved it, and the feed and site the proof was about. It counts only
+  // while verified_user_id is still the owner above.
+  ...["verified_user_id bigint", "verified_at bigint", "verified_method text", "verified_feed text", "verified_site text"].map(
+    (c) => `ALTER TABLE podcast_profiles ADD COLUMN IF NOT EXISTS ${c}`,
+  ),
 ];
 
 let ready: Promise<void> | null = null;
@@ -90,7 +96,10 @@ export function ensureProfileTables(): Promise<void> {
   if (!ready) {
     ready = (async () => {
       for (const sql of DDL) await db().execute(sql);
-    })();
+    })().catch((err) => {
+      ready = null;
+      throw err;
+    });
   }
   return ready;
 }
@@ -328,13 +337,17 @@ export async function claimProfile(
     };
   }
   const t = now();
-  await db().execute({
+  // The row is checked again as it is written: somebody may have claimed it
+  // while we were reading the feed. Only an admin replaces an owner.
+  const wrote = await db().execute({
     sql: `INSERT INTO podcast_profiles(slug, overrides, public, owner_user_id, owner_email, owner_principal, claimed_at, claim_method, updated_at)
           VALUES(?,?,?,?,?,?,?,?,?)
           ON CONFLICT(slug) DO UPDATE SET owner_user_id = excluded.owner_user_id, owner_email = excluded.owner_email,
-            owner_principal = excluded.owner_principal, claimed_at = excluded.claimed_at, claim_method = excluded.claim_method, updated_at = excluded.updated_at`,
+            owner_principal = excluded.owner_principal, claimed_at = excluded.claimed_at, claim_method = excluded.claim_method, updated_at = excluded.updated_at
+          ${method === "admin" ? "" : "WHERE podcast_profiles.claimed_at IS NULL OR podcast_profiles.owner_user_id = excluded.owner_user_id"}`,
     args: args([p.slug, existing?.overrides ?? null, existing?.public ?? 1, user.id, user.email, opts.principal?.sub ?? null, t, method, t]),
   });
+  if (!wrote.rowsAffected) return { ok: false, status: 409, error: "this profile is already claimed by someone else", checked };
   return { ok: true, method, alreadyOwner: false };
 }
 

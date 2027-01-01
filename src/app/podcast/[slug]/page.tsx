@@ -19,6 +19,7 @@ import { profileUrl } from "@/lib/openprofile/generate";
 import { cadence, languageName, titleCase, clamp, safeImage, normalizeLang } from "@/lib/format";
 import TimeAgo from "@/components/TimeAgo";
 import { networkOf } from "@/lib/networks";
+import { ownership } from "@/lib/conversions/claims";
 import { hostedOn } from "@/lib/platforms";
 
 export const revalidate = 3600;
@@ -75,6 +76,7 @@ export default async function Show({ params }: { params: Promise<{ slug: string 
   const rate = cadence(p.per_week);
   const network = networkOf(p);
   const hosted = network ? null : await hostedOn(p.host);
+  const claimed = await ownership(p).then((o) => o.state === "verified").catch(() => false);
   // The player's track travels to a client component too, so upgrade it here
   // rather than leaving an http:// URL in the serialised payload.
   const show = { slug: p.slug, title: p.title, image: safeImage(p.image_url) };
@@ -246,6 +248,16 @@ export default async function Show({ params }: { params: Promise<{ slug: string 
         >
           <ShowEpisodes feedUrl={p.feed_url} show={show} />
         </Suspense>
+      </section>
+
+      <section className="panel claim-card">
+        <h2>{claimed ? "Claimed by its owner" : "Is this your podcast?"}</h2>
+        <p>
+          {claimed ? "The person behind this show has proved it is theirs." : "Correct this listing and see its numbers."}{" "}
+          <Link href={`/podcast/${encodeURIComponent(p.slug)}/claim`}>{claimed ? "Manage it" : "Claim it free"}</Link>
+        </p>
+        {/* Where CrawlProof's stats.js (loaded in the root layout) may place its own claim card. */}
+        <div data-cp-slot="show-claim" data-cp-entity={p.slug}></div>
       </section>
 
       {/* Below the episode list: a reader who has scrolled this far has stopped
