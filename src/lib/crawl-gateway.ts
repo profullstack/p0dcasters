@@ -52,6 +52,11 @@ const OVH_VPS_RANGES = [
   "213.32.0.0/16",
 ];
 
+// The fleet's own crawlers, by name AND address: dev2's docker networks,
+// loopback and dev2's public address (apps.buffalo).
+const OWN_NETWORKS = ["172.16.0.0/12", "127.0.0.0/8", "23.95.228.174/32"];
+const OWN_CRAWLERS = [{ userAgent: "niche-db/", cidrs: OWN_NETWORKS }];
+
 // A signed-in reader is not judged by their client string (a hint only). Only
 // the cookie's presence is checked here: verifying it needs the database, which
 // the edge runtime cannot reach, and a made-up cookie buys nothing but a page
@@ -101,4 +106,15 @@ export const gateway = createGateway({
   // they spare an odd browser string, but GPTBot wearing one is still charged.
   // They used to be `exempt`, which let a forged one read free.
   sessionCookie: signedIn,
+  // A browser from a data centre pays (x402-gateway 0.25). 2027-01-01, dev2
+  // nginx, 19 hours: 98% of the 392k Chrome page loads this site served came
+  // from 5,889 Tencent Cloud and Huawei Cloud addresses, a few pages an hour
+  // each with the surge challenge solved, so no rate limit could see them.
+  // People do not read podcast pages from cloud VMs. Verified Googlebot and
+  // Bingbot are checked by address first and still read free.
+  chargeHosting: true,
+  // Our own NicheDB crawler (niche-db/0.1) reaches this site over dev2's
+  // docker network. It reads free and is never counted as the swarm; the name
+  // alone, from anywhere else, buys nothing.
+  trustedCrawlers: OWN_CRAWLERS,
 });
