@@ -110,3 +110,12 @@ test("the crawl gateway does not single /pricing out: a browser reads it like /a
     assert.equal((await ask(path, { "user-agent": "GPTBot/1.2" }))?.status, 402, `${path} for a training crawler`);
   }
 });
+
+test("the featured week is stated with its real price, limits and label", async () => {
+  const { OFFER } = await import("../src/lib/conversions/offer.ts");
+  assert.ok(text.includes(`$${OFFER.priceCents / 100} once for ${OFFER.days} days`));
+  assert.match(text, /marked &quot;Sponsored&quot;/);
+  assert.match(text, /does not renew.*cannot promise/s);
+  assert.ok(metadata.description.includes(`$${OFFER.priceCents / 100} for ${OFFER.days} days`));
+  assert.equal(OFFER.priceCents, 1900);
+});
