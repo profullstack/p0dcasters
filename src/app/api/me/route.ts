@@ -1,4 +1,6 @@
 import { currentUser } from "@/lib/auth/session";
+import { effectivePlan } from "@/lib/studio/auth";
+import { isPaidPlan } from "@/lib/studio/plans";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +11,12 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   const user = await currentUser();
+  // Paid Studio plans see no ads. A plan that cannot be read counts as paid.
+  const adFree = user
+    ? await effectivePlan(user).then((eff) => isPaidPlan(eff.plan.id), () => true)
+    : false;
   return Response.json(
-    user ? { signedIn: true, email: user.email } : { signedIn: false },
+    user ? { signedIn: true, email: user.email, adFree } : { signedIn: false },
     { headers: { "cache-control": "private, no-store" } },
   );
 }
