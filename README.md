@@ -90,6 +90,38 @@ would silently repoint everyone's follows at other shows.
 | `CRAWLER_TOKENS` | comma-separated `name:token` pairs for our own crawlers. A `POST /api/submit` with header `x-crawler-token: <token>` is recorded as `submitted_by = crawler:<name>`, skips the hourly per-address limit, and a feed that passes the rules is listed at once (no review queue, no admin email). Everything else still waits for review |
 | `COINPAY_X402_KEY`, `CRAWL_PAY_TO` | selling crawl access to AI training crawlers (see below). Until both are set, training crawlers get `402` with an empty offer: nothing is sold, nothing is given away |
 
+## Show claims and the featured placement
+
+`/podcast/<slug>/claim` is where a show's owner proves it is theirs and then looks after
+it. The code is `src/lib/conversions/`.
+
+- **Proof.** A signed-in person gets a code, shown once, stored as a hash, good for 24
+  hours and one use. They publish `profullstack-claim=<code>` in the feed (the channel or
+  the newest episode), on the show's own site (`/.well-known/profullstack-claim.txt`, or a
+  `<meta name="profullstack-claim">` in the home page's head) or as a DNS TXT record. An
+  email address in the feed is not proof here. A domain many shows share (Anchor,
+  Buzzsprout, Libsyn, `platform_hosts`, ...) never counts; the feed does.
+- **Owner.** Kept on `podcast_profiles`, the OpenProfile claim's own row, so a show has one
+  owner. Good proof from a second person opens a dispute at `/admin/claims` and changes
+  nothing until staff decide. A changed feed address or site domain needs proving again.
+- **Corrections.** Description, author, subject and language, written to the `podcasts` row
+  and put back after every directory reload from `listing_edits`.
+- **Featured for 7 days.** Two slots a day in the sponsored row on `/podcasts`, booked in
+  `placement_days` before checkout (`primary key (day, slot)`), settled only by the CoinPay
+  webhook into `studio_payments`. What cannot be delivered is tried for a day, then listed
+  at `/admin/claims` as a refund due. Staff send the money back in CoinPay and record it there.
+- **Reports to CrawlProof** wait in `conversion_outbox` and are sent by the sweep.
+
+| Variable | Needed for |
+| --- | --- |
+| `PLACEMENT_SALES` | `on` sells the placement. Anything else, or unset: not on sale |
+| `CONVERSIONS_MERCHANT_SECRET` | signing order events to CrawlProof. Unset: nothing is sent |
+| `CONVERSIONS_BASE_URL` | where they go. Defaults to `https://crawlproof.com` |
+
+The sweep in `src/instrumentation.ts` runs every five minutes, and `STUDIO_SWEEP=0` turns
+it off; a placement cannot start or end without it. The tables are additive, and the way
+back is `db/rollback/conversions.down.sql`.
+
 ## Studio (browser podcast recorder)
 
 `/studio` is a paid recorder in the style of a remote recording studio, with no AI in

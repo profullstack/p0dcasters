@@ -277,7 +277,7 @@ footer.site a { color: var(--muted); text-decoration: underline; }
   background: var(--surface); color: var(--text); margin-bottom: 12px;
 }
 .auth input[type="email"]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.auth textarea, .auth input[type="url"] {
+.auth textarea, .auth input[type="url"], .panel.auth input[type="text"] {
   width: 100%; padding: 12px 14px; font-size: 15px; font-family: ui-monospace, Menlo, monospace;
   border: 1px solid var(--border); border-radius: var(--radius); resize: vertical;
   background: var(--surface); color: var(--text); margin-bottom: 12px;
@@ -900,3 +900,14 @@ table.tools pre { margin: 8px 0 0; }
   font-size: 13px; line-height: 1.2; text-decoration: none; white-space: nowrap;
 }
 .share-row a:hover, .share-row a:focus-visible { border-color: var(--accent); color: var(--accent); }
+
+/* Show claims and the sponsored row. */
+.claim-card p { margin: 0; }
+.panel.auth div > .btn.small { margin-bottom: 16px; }
+.claim-code { margin-top: 14px; }
+.claim-code pre { overflow-x: auto; user-select: all; }
+.claim-ways { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 18px; }
+.claim-ways li { border-top: 1px solid var(--border); padding-top: 14px; }
+.claim-ways h3 { font-size: 15.5px; margin: 0 0 6px; }
+.claim-ways .small { overflow-wrap: anywhere; }
+.sponsored-label { display: block; margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }

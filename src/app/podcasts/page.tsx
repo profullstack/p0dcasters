@@ -5,6 +5,7 @@ import { titleCase, languageName } from "@/lib/format";
 import type { Podcast } from "@/lib/db";
 import Card from "@/components/Card";
 import Ad from "@/components/Ad";
+import SponsoredRow from "@/components/Sponsored";
 import { AD_TEXT } from "@/lib/ads";
 import { listingJsonLd, jsonLdScript } from "@/lib/jsonld";
 import { recentCeiling } from "@/lib/sort";
@@ -98,6 +99,8 @@ export default async function Podcasts() {
       </section>
 
       <Ad format={AD_TEXT} />
+
+      <SponsoredRow />
 
       <section>
         <h2 className="sec">Just published</h2>

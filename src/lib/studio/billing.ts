@@ -4,6 +4,8 @@ import { currentUser } from "@/lib/auth/session";
 import { now } from "@/lib/auth/crypto";
 import { exec, n, q1 } from "./db";
 import { PLANS, TERM_MONTHS, isPaidPlan, type Term } from "./plans";
+import { flushOutbox } from "@/lib/conversions/outbox";
+import { OFFER, settle } from "@/lib/conversions/placements";
 import { assertCouponUsable, discountFor, redeemCoupon, refFromRequest, requiredCents, rewardReferral } from "./referrals";
 
 /**
@@ -134,7 +136,8 @@ export async function grantPlan(input: {
 /**
  * The CoinPay webhook. Verifies `X-CoinPay-Signature` against
  * COINPAY_WEBHOOK_SECRET, then grants a Studio plan for a paid session that
- * carries our metadata. Every other event is acknowledged and ignored.
+ * carries our metadata, or settles a featured placement
+ * (src/lib/conversions/placements.ts). Every other event is acknowledged and ignored.
  */
 export async function handleCoinpayWebhook(rawBody: string, signature: string | null): Promise<{ status: number; body: Record<string, unknown> }> {
   const secret = env("COINPAY_WEBHOOK_SECRET");
@@ -148,6 +151,19 @@ export async function handleCoinpayWebhook(rawBody: string, signature: string | 
   }
   const ev = readWebhook(payload);
   const meta = ev.metadata ?? {};
+  if (meta.type === OFFER.id) {
+    if (!ev.paid) return { status: 200, body: { ok: true, ignored: `status ${ev.status || ev.type}` } };
+    const r = await settle({
+      orderId: String(meta.placement_order ?? ""),
+      ref: ev.checkoutSessionId || ev.paymentId || ev.eventId,
+      paymentId: ev.paymentId || null,
+      // What was paid, as CoinPay reports it; the order's own total only when it reports none.
+      paidCents: ev.amountUsd > 0 ? Math.round(ev.amountUsd * 100) : (readOrder(meta)?.totalCents ?? 0),
+    });
+    // Reporting it is not part of the sale: never awaited, never throws.
+    void flushOutbox();
+    return { status: 200, body: { ok: true, ...r } };
+  }
   if (meta.type !== "studio_plan") return { status: 200, body: { ok: true, ignored: "not a studio payment" } };
   if (!ev.paid) return { status: 200, body: { ok: true, ignored: `status ${ev.status || ev.type}` } };
   const plan = meta.studio_plan;
