@@ -6,6 +6,7 @@ import { isAdmin } from "@/lib/review";
 import { ownership, requireOwner } from "./claims";
 import { ConversionError, ensureConversionTables, withLock, type Tx } from "./db";
 import { customerKey, queueEvent } from "./outbox";
+import { OFFER } from "./offer";
 import { feedKey } from "./proof";
 
 /**
@@ -18,7 +19,7 @@ import { feedKey } from "./proof";
  * paid for becomes expired. Money for a placement we could not give (no free
  * week, or the show left the directory) is tried for a day, then refund_due.
  */
-export const OFFER = { id: "featured_week", name: "Featured for 7 days", days: 7, priceCents: 1900, slotsPerDay: 2 } as const;
+export { OFFER };
 /** How far ahead a week may start. */
 const HORIZON_DAYS = 30;
 /** Long enough to open the payment page; then the hold covers the page's own hour plus time to confirm. */

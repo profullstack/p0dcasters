@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PlanTable } from "@/components/studio/PlanTable";
+import { OFFER } from "@/lib/conversions/offer";
 import { PAID, PLANS } from "@/lib/studio/plans";
 
 /**
  * p0dcasters.com/pricing: what costs money here, for anyone, signed in or not.
  *
- * The only thing sold is Studio (lib/studio/billing.ts), so this page is the
+ * Two things are sold: Studio (lib/studio/billing.ts) and a featured week for a
+ * show its owner has claimed (lib/conversions/offer.ts). This page is the
  * Studio plan table and the path to buy: every plan, price, limit and row comes
  * from lib/studio/plans.ts through <PlanTable>, and each paid plan's button goes
  * to the checkout that already exists, /studio/checkout/<plan>. That page needs
@@ -17,8 +19,7 @@ import { PAID, PLANS } from "@/lib/studio/plans";
  */
 export const metadata: Metadata = {
   title: "Pricing",
-  description:
-    "What p0dcasters costs: the podcast directory is free, and Studio, the podcast recorder in the browser, has a Free plan and paid plans.",
+  description: `What p0dcasters costs: the podcast directory is free, Studio, the podcast recorder in the browser, has a Free plan and paid plans, and featuring a show you own is $${OFFER.priceCents / 100} for ${OFFER.days} days.`,
   alternates: { canonical: "https://p0dcasters.com/pricing" },
 };
 
@@ -40,6 +41,12 @@ export default function PricingPage() {
       <p className="muted small">
         Buying a plan needs an account. A plan&apos;s button opens its checkout page, where you pick a month or a year.
         Signed out, that page asks you to sign in and brings you back to it.
+      </p>
+      <h2>Feature your show</h2>
+      <p>
+        ${OFFER.priceCents / 100} once for {OFFER.days} days on <Link href="/podcasts">the podcasts page</Link>, marked &quot;Sponsored&quot;. At most{" "}
+        {OFFER.slotsPerDay} shows a day. It does not renew, it does not change where your show ranks, and we cannot promise
+        listens. Open your show&apos;s page, claim it free, then choose your week.
       </p>
     </div>
   );
